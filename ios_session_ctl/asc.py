@@ -141,7 +141,7 @@ class AppSession:
         return self.driver.prefs(self.bundle_id, keys, file)
 
     # the probe: ISCProbe, built into a debug build of the app. What it offers beyond the log is the app's own: the
-    # values it publishes with ISCProbe.set, and the handlers it registers with ISCProbe.handle. See probe/.
+    # values it publishes with ISCProbe.set, and the handlers it registers with ISCProbe.handle. See Sources/ISCProbe.
     def probe(self):
         """That the app has the probe: its version, process id, and the handlers it registered."""
         return self.driver.probe_info(self.bundle_id)

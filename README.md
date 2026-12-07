@@ -295,7 +295,8 @@ after the app changes a value.
 ### The probe
 
 What the runner sees is what a person sees. For what only the app knows, a debug build can include **ISCProbe**, a Swift
-package in [`probe/`](probe). It gives:
+package: this repository is one, with `Package.swift` at its root and the code in [`Sources/ISCProbe`](Sources/ISCProbe).
+It gives:
 
 - **The app's log on an iPhone,** where macOS lets only root read the system's: its `Logger` and `os_log` entries, and
   what it prints. `logs` reads it. What Apple's frameworks log in the app's process is left out, unless
@@ -305,7 +306,8 @@ package in [`probe/`](probe). It gives:
   - handlers the app registers, with `ISCProbe.handle(name) { arguments in ... }`, which the plugin calls with
     `asc.probe_call(name, key=value, ...)`. They run on the main actor.
 
-Add the package to the app (File → Add Package Dependencies → Add Local, or by URL), then:
+Add the package to the app: File → Add Package Dependencies, with this repository's URL
+(`https://github.com/borisreitman/ios-session-ctl`), or Add Local for a clone. Then:
 
 ```swift
 #if DEBUG
@@ -480,6 +482,6 @@ ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file rep
 |---|---|
 | `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), plugins, recording |
 | `runner/` | the runner and its host app. Raise `runnerVersion` in `Runner.swift` when you change it |
-| `probe/` | ISCProbe, the Swift package a debug build of an app may include. Raise `Probe.version` when you change it |
+| `Package.swift`, `Sources/ISCProbe/` | ISCProbe, the Swift package a debug build of an app may include. Raise `Probe.version` when you change it |
 | `sample-app/` | a small SwiftUI app, which can also attach a picture and a file, and its plugin |
 | `tests/` | tests with stand-ins for the runner and Xcode's tools |

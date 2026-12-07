@@ -100,7 +100,7 @@
 			mainGroup = 5A0000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				5A0000000000000000000901 /* XCLocalSwiftPackageReference "../probe" */,
+				5A0000000000000000000901 /* XCLocalSwiftPackageReference ".." */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A0000000000000000000003 /* Products */;
@@ -199,9 +199,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		5A0000000000000000000901 /* XCLocalSwiftPackageReference "../probe" */ = {
+		5A0000000000000000000901 /* XCLocalSwiftPackageReference ".." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../probe;
+			relativePath = ..;
 		};
 /* End XCLocalSwiftPackageReference section */
 

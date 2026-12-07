@@ -426,7 +426,7 @@ class Driver:
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     def logs(self, grep=None, since=None, app=None, subsystem=None, category=None, limit=500):
-        """A simulator's log, or on a device the log an app's probe keeps (see probe/)."""
+        """A simulator's log, or on a device the log an app's probe keeps (see Sources/ISCProbe)."""
         if since and not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", since):
             raise CtlError("--since takes a time from `logs mark`, like '2026-12-06 14:03:12'")
         if self.target.is_simulator:
@@ -701,7 +701,7 @@ class Driver:
             raise CtlError(f"Cannot read the preferences of {bundle_id}: {err}") from None
         return {k: _plain(values[k]) for k in keys if k in values}
 
-    # ---- the probe: ISCProbe, built into a debug build of the app (see probe/) -------------------------------
+    # ---- the probe: ISCProbe, built into a debug build of the app (see Sources/ISCProbe) -------------------------------
 
     def _probed_app(self):
         """The app in front, for probe commands not told which: they need the runner only to find it."""

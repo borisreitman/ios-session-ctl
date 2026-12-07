@@ -15,3 +15,8 @@ xcuserdata/
 *.xcworkspace/xcuserdata/
 DerivedData/
 build/
+
+# Swift package
+.build/
+.swiftpm/
+Package.resolved
