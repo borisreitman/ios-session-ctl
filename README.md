@@ -127,6 +127,7 @@ ios-session-ctl screenshot shot.png
 | `logs [--app B] [--subsystem S] [--category C] [--grep S\|/re/] [--since MARK] [--text]` | a simulator's log; on an iPhone, the one the app's [probe](#the-probe) keeps |
 | `logs mark` | the time, to pass to `--since` later |
 | `probe`, `probe state [<key>...]`, `probe call <name> [<key>=<value>...]`, `probe pull <name> <dest>` | the app's [probe](#the-probe) |
+| `probe-package add \| remove \| status <app.xcodeproj>` | put the probe into an app's Xcode project, Debug builds alone, or take it out |
 | `app <bundle id>` | installed version, state, process id |
 | `launch <bundle id> [-- <arguments>...]` | bring it to the front; with arguments, start it afresh with them |
 | `stop`, `restart <bundle id>` | |
@@ -308,18 +309,35 @@ It gives:
   - files a handler writes in `ISCProbe.files`, which the plugin copies to this computer with
     `asc.probe_pull(name, destination)`, which then removes them from the app.
 
-Add the package to the app: File → Add Package Dependencies, with this repository's URL
-(`https://github.com/borisreitman/ios-session-ctl`), or Add Local for a clone. Then:
+Put it into the app's Xcode project, and take it out again, with `probe-package`:
+
+```bash
+ios-session-ctl probe-package add MyApp.xcodeproj       # --target <name> if it has several apps
+ios-session-ctl probe-package status MyApp.xcodeproj
+ios-session-ctl probe-package remove MyApp.xcodeproj
+```
+
+`add` adds the package by this repository's URL (branch `main`, or `--branch`, or `--version`) and links its ISCProbe
+product into the app target. Then, as Xcode itself cannot, it keeps the probe to the Debug configuration (or those
+named with `--debug`):
+
+- it sets the compilation condition `ISCPROBE` there (`SWIFT_ACTIVE_COMPILATION_CONDITIONS`);
+- every other configuration excludes `ISCProbe.o` from the link (`EXCLUDED_SOURCE_FILE_NAMES`), so that a Release
+  build holds none of it. (Xcode links a package's product in every configuration.)
+
+`remove` takes all of that out of the project, and the package's pin from `Package.resolved`. `add` and `remove` change
+only those lines of `project.pbxproj`. In the app, put what uses the probe inside `#if ISCPROBE`, so that it is
+compiled only in Debug builds, and only while the probe is in the project:
 
 ```swift
-#if DEBUG
+#if ISCPROBE
 import ISCProbe
 #endif
 
 @main
 struct MyApp: App {
     init() {
-        #if DEBUG
+        #if ISCPROBE
         ISCProbe.start()
         ISCProbe.handle("cart") { _ in ["items": Cart.shared.items.count] }
         ISCProbe.handle("sign-in-as") { arguments in
@@ -345,9 +363,12 @@ ios-session-ctl --app com.me.app probe pull report.pdf ~/Downloads/
 ios-session-ctl --app com.me.app logs --subsystem com.me.app --text
 ```
 
-- **Debug builds only.** Everything in the package is compiled under `#if DEBUG`, and does nothing in other builds; the
-  calls in the app should be inside `#if DEBUG` too. The app's Debug configuration must define `DEBUG`
-  (`SWIFT_ACTIVE_COMPILATION_CONDITIONS`), as Xcode's templates do.
+- **Debug builds only.** With `probe-package add`, a Release build of the app holds none of the probe. Inside, the
+  package compiles its code under `#if DEBUG` too, and does nothing in other builds. Not `#if canImport(ISCProbe)` in
+  the app: a build folder keeps the module after the package is removed, and the link then fails.
+- **By hand,** without `probe-package`: File → Add Package Dependencies, with this repository's URL
+  (`https://github.com/borisreitman/ios-session-ctl`), or Add Local for a clone; then define `ISCPROBE` in the Debug
+  configuration, or use `#if DEBUG`. Release builds then keep an empty shell of the package (its type names).
 - **No server, no port.** The probe reads and writes files in the app's container, `Library/Caches/ios-session-ctl/`,
   and this computer copies them with `simctl` or `devicectl`: the log (`log.jsonl`, up to 2 MB, then `log.1.jsonl`),
   `state.json`, `probe.json`, and each call's request and answer.
@@ -483,7 +504,7 @@ ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file rep
 
 | Path | Contents |
 |---|---|
-| `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), plugins, recording |
+| `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), the probe in an app's Xcode project (`xcodeproj.py`), plugins, recording |
 | `runner/` | the runner and its host app. Raise `runnerVersion` in `Runner.swift` when you change it |
 | `Package.swift`, `Sources/ISCProbe/` | ISCProbe, the Swift package a debug build of an app may include. Raise `Probe.version` when you change it |
 | `sample-app/` | a small SwiftUI app, which can also attach a picture and a file, and its plugin |

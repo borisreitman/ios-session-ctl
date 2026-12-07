@@ -17,6 +17,7 @@ from .plugins import Plugins, add_plugin_dir, remove_plugin_dir, set_plugin_bund
 from .recording import Journal, Recording
 from .runner import Runner
 from .ui import Element, describe_element
+from .xcodeproj import probe_package
 from .xcrun import list_targets, target_for
 
 USAGE = """Drive an app on an iOS simulator or a connected iPhone, from the shell.
@@ -62,6 +63,11 @@ USAGE = """Drive an app on an iOS simulator or a connected iPhone, from the shel
         [1,2]), else taken as text. The app has to be running in front.
   ios-session-ctl probe pull <name> <file or folder>
         copy a file a handler wrote in ISCProbe.files to this computer, then remove it from the app
+  ios-session-ctl probe-package add | remove | status <app.xcodeproj> [--target <name>] [--debug <configuration>]...
+                                [--branch <branch> | --version <version>]
+        put ISCProbe into an app's Xcode project, or take it out: the package (this repository, branch main unless
+        told), linked into the app target, and left out of the link in every configuration but Debug (or those given
+        with --debug), so that Release builds hold none of it. remove takes it out of every target, and its pin.
   ios-session-ctl app <bundle id>             installed version, state, process id
   ios-session-ctl launch <bundle id> [-- <arguments>...]   bring it to the front; with arguments, start it afresh
   ios-session-ctl stop | restart <bundle id>
@@ -322,6 +328,19 @@ def _run(argv, journal):
         return out(registered_devices())
     if command == "config":
         return out(config_command(args))
+    if command == "probe-package":
+        usage = "probe-package add|remove|status <app.xcodeproj> [--target <name>] [--debug <configuration>]... [--branch <b> | --version <v>]"
+        options, positional = parse_options(
+            args, {"--target": "value", "--debug": "list", "--branch": "value", "--version": "value"}, command
+        )
+        if len(positional) != 2 or positional[0] not in ("add", "remove", "status"):
+            raise CtlError(f"usage: {usage}")
+        if options.get("branch") and options.get("version"):
+            raise CtlError("probe-package: --branch or --version, not both")
+        return out(probe_package(
+            positional[0], positional[1], target=options.get("target"), debug=options.get("debug") or ["Debug"],
+            branch=options.get("branch"), version=options.get("version"),
+        ))  # fmt: skip
     if command == "plugin-list":
         return out({"path": plugins.dirs, "plugins": plugins.found()})
     if command == "plugin-bundle":
