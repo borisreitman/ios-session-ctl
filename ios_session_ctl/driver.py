@@ -74,7 +74,41 @@ def remote_origin(tree, inner_id):
                 return found
         return None
 
-    return walk(tree, (0, 0)) if tree else None
+    if not tree:
+        return None
+    found = walk(tree, (0, 0))
+    if found != (0, 0):
+        return found
+    # When the snapshot from the top misses the remote view, the runner adds it to the root, where it starts at (0, 0).
+    # The host's views of its size are still there, empty, at its place on the screen.
+    inner = _find(tree, inner_id)
+    if inner is None:
+        return None
+    width, height = frame(inner)[2:]
+
+    def host(node):
+        if node is inner:
+            return None
+        x, y, w, h = frame(node)
+        if (x, y) != (0, 0) and abs(w - width) < 1 and abs(h - height) < 1:
+            return (x, y)
+        for child in node.get("children", []):
+            seen = host(child)
+            if seen is not None:
+                return seen
+        return None
+
+    return host(tree) or found
+
+
+def _find(node, element_id):
+    if node.get("id") == element_id:
+        return node
+    for child in node.get("children", []):
+        found = _find(child, element_id)
+        if found is not None:
+            return found
+    return None
 
 
 def guard_matches(rule, element):
@@ -588,9 +622,16 @@ class Driver:
         x, y, w, h = element["frame"]
         self.ask("tap", app=app, x=x + w / 2, y=y + h / 2)
 
-    def _cancel(self, app):
-        """Close a system picker, if it is still open."""
-        for found in self._query(app, label="Cancel")[:1]:
+    def _cancel(self, app, origin=None):
+        """Close a system picker, if it is still open. With the `origin` of a remote picker, such as the Files
+        picker, press its own Cancel at the top, whose frame counts from that origin: a search bar's Cancel may come
+        first."""
+        found = self._query(app, label="Cancel")
+        buttons = sorted((e for e in found if e.get("type") == "button"), key=lambda e: e["frame"][1])
+        if origin is not None and buttons:
+            x, y, w, h = buttons[0]["frame"]
+            found = [{**buttons[0], "frame": [x + origin[0], y + origin[1], w, h]}]
+        for found in found[:1]:
             try:
                 self._tap_found(app, found)
             except CtlError:
@@ -673,7 +714,7 @@ class Driver:
                 raise CtlError(f"Several files are named {name!r}, so none was picked")
             self._tap_found(app, cells[0])
         except Exception:
-            self._cancel(app)
+            self._cancel(app, origin)
             raise
         self.wait_for(lambda: not self._query(app, id="Browse View (Picker)"), timeout=15, interval=1, what="the Files picker to close")
         return {"picked": name}

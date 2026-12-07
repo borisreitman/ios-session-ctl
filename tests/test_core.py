@@ -105,6 +105,24 @@ def bmp(rows, top_down=True):
     return header + body
 
 
+class RemoteOriginTest(unittest.TestCase):
+    PICKER = node("other", [0, 0, 375, 728], [node("searchField", [16, 64, 343, 44])], id="Browse View (Picker)")
+
+    def test_the_host_view_where_the_picker_starts_again(self):
+        tree = node("application", [0, 0, 375, 812], [node("other", [0, 50, 375, 728], [self.PICKER])])
+        self.assertEqual(driver.remote_origin(tree, "Browse View (Picker)"), (0, 50))
+
+    def test_a_picker_added_to_the_root_takes_the_place_of_its_empty_host(self):
+        # The snapshot from the top missed the picker, so the runner added it to the root.
+        host = node("other", [0, 0, 375, 812], [node("other", [0, 50, 375, 728], [node("other", [0, 50, 375, 728])])])
+        tree = node("application", [0, 0, 375, 812], [host, self.PICKER])
+        self.assertEqual(driver.remote_origin(tree, "Browse View (Picker)"), (0, 50))
+
+    def test_at_the_top_without_a_host_and_missing(self):
+        self.assertEqual(driver.remote_origin(node("application", [0, 0, 375, 812], [self.PICKER]), "Browse View (Picker)"), (0, 0))
+        self.assertIsNone(driver.remote_origin(node("application", [0, 0, 375, 812]), "Browse View (Picker)"))
+
+
 class PixelsTest(unittest.TestCase):
     RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
 
