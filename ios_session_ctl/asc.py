@@ -130,3 +130,18 @@ class AppSession:
     def prefs(self, keys, file=None):
         """Chosen keys of the app's UserDefaults."""
         return self.driver.prefs(self.bundle_id, keys, file)
+
+    # the probe: ISCProbe, built into a debug build of the app. What it offers beyond the log is the app's own: the
+    # values it publishes with ISCProbe.set, and the handlers it registers with ISCProbe.handle. See probe/.
+    def probe(self):
+        """That the app has the probe: its version, process id, and the handlers it registered."""
+        return self.driver.probe_info(self.bundle_id)
+
+    def probe_state(self, *keys):
+        """The values the app published with ISCProbe.set: all, or those named."""
+        return self.driver.probe_state(self.bundle_id, list(keys))
+
+    def probe_call(self, name, timeout=10, **arguments):
+        """Ask the handler the app registered as `name` with ISCProbe.handle, with these arguments, and return what
+        it answers. Its errors are raised. The app has to be running in front."""
+        return self.driver.probe_call(self.bundle_id, name, arguments, timeout=timeout)

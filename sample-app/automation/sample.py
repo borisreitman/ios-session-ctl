@@ -35,6 +35,10 @@ class Plugin:
                 "erase": "erase — press Erase data and confirm (needs --yes).",
                 "attach-image": "attach-image <picture> — put a picture from this computer in the photo library and attach it.",
                 "attach-file": "attach-file <file> — put a file, such as a PDF, where the Files picker finds it, and attach it.",
+                "model": "model — the app's model, as its probe handler answers (a debug build, in front).",
+                "set-greet-count": "set-greet-count <n> — set the number of greetings, through the app's probe.",
+                "greeting": "greeting — the last greeting, as the app published it to its probe.",
+                "log": "log [--grep S] — what the app logged under its subsystem (on an iPhone, through its probe).",
             },
         }
 
@@ -97,6 +101,21 @@ class Plugin:
 
     def state(self):
         return self.asc.prefs(["greetCount", "lastName"])
+
+    # ---- through the app's probe (ISCProbe, in the debug build): its handlers and values are this app's own --------
+
+    def model(self):
+        return self.asc.probe_call("model")
+
+    def set_greet_count(self, count):
+        return {"greetCount": self.asc.probe_call("set-greet-count", count=int(count))}
+
+    def greeting(self):
+        return self.asc.probe_state("greeting").get("greeting")
+
+    def log(self, *options):
+        grep = options[1] if len(options) == 2 and options[0] == "--grep" else None
+        return self.asc.logs(subsystem="ios-session-ctl.sample", grep=grep, limit=50)["lines"]
 
     def restart(self):
         self.asc.restart()

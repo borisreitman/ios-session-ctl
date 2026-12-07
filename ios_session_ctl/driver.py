@@ -9,6 +9,7 @@ import math
 import os
 import plistlib
 import re
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -42,11 +43,12 @@ def files_path(subpath):
 
 def picker_labels(date, now=None):
     """What the photo picker calls a picture of this date, on a device set to English: with a 12-hour clock, and
-    with a 24-hour one. The year is left out for this year's pictures."""
+    with a 24-hour one. The year is left out for this year's pictures. Photos takes a picture the size of the
+    device's screen for a screenshot, and calls it one."""
     now = now or datetime.now()
     day = f"{date:%B} {date:%d}" + ("" if date.year == now.year else f", {date.year}")
     twelve = f"{date.hour % 12 or 12}:{date:%M}\u202f{'AM' if date.hour < 12 else 'PM'}"
-    return [f"Photo, {day}, {twelve}", f"Photo, {day}, {date:%H:%M}"]
+    return [f"{kind}, {day}, {time}" for kind in ("Photo", "Screenshot") for time in (twelve, f"{date:%H:%M}")]
 
 
 def guard_matches(rule, element):
@@ -387,10 +389,26 @@ class Driver:
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     def logs(self, grep=None, since=None, app=None, subsystem=None, category=None, limit=500):
-        if not self.target.is_simulator:
-            raise CtlError("logs: on a device, macOS lets only root read the log. Use a simulator, or Console.app.")
+        """A simulator's log, or on a device the log an app's probe keeps (see probe/)."""
         if since and not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", since):
             raise CtlError("--since takes a time from `logs mark`, like '2026-12-06 14:03:12'")
+        if self.target.is_simulator:
+            lines = self._simulator_log(since, app, subsystem, category)
+        else:
+            lines = self._probe_log(since, app, subsystem, category)
+        if grep:
+            pattern = re.fullmatch(r"/(.*)/", grep)
+            if pattern:
+                try:
+                    wanted = re.compile(pattern[1], re.I)
+                except re.error as err:
+                    raise CtlError(f"--grep: bad regular expression: {err}") from None
+                lines = [line for line in lines if wanted.search(line)]
+            else:
+                lines = [line for line in lines if grep in line]
+        return {"total": len(lines), "lines": lines[-int(limit):]}
+
+    def _simulator_log(self, since, app, subsystem, category):
         clauses = []
         if app:
             executable = self._executable(app)
@@ -403,18 +421,33 @@ class Driver:
             if re.search(r'[\\"]', value.split("==", 1)[1].strip()[1:-1]):
                 raise CtlError("logs: a name may not hold quotes or backslashes")
         out = run(self.target.log_command(since, " AND ".join(clauses) or None), timeout=120)
-        lines = [line for line in out.split("\n")[1:] if line.strip()]  # the first is a header
-        if grep:
-            pattern = re.fullmatch(r"/(.*)/", grep)
-            if pattern:
+        return [line for line in out.split("\n")[1:] if line.strip()]  # the first is a header
+
+    def _probe_log(self, since, app, subsystem, category):
+        """On a device, macOS lets only root read the log: the app's probe keeps a copy of its own."""
+        app = app or self._probed_app()
+        current = self._probe_file(app, "log.jsonl")
+        if current is None:
+            self.probe_info(app)  # says why there is none
+            return []
+        start = datetime.strptime(since, "%Y-%m-%d %H:%M:%S").timestamp() if since else None
+        lines = []
+        for text in (self._probe_file(app, "log.1.jsonl") or "", current):
+            for raw in text.splitlines():
                 try:
-                    wanted = re.compile(pattern[1], re.I)
-                except re.error as err:
-                    raise CtlError(f"--grep: bad regular expression: {err}") from None
-                lines = [line for line in lines if wanted.search(line)]
-            else:
-                lines = [line for line in lines if grep in line]
-        return {"total": len(lines), "lines": lines[-int(limit):]}
+                    record = json.loads(raw)
+                    t = float(record["t"])
+                except (ValueError, KeyError, TypeError):
+                    continue  # a line cut short as the file was copied
+                if start is not None and t < start:
+                    continue
+                if subsystem and record.get("subsystem") != subsystem:
+                    continue
+                if category and record.get("category") != category:
+                    continue
+                lines.append((t, probe_log_line(record)))
+        # The probe copies os_log entries a moment after they are logged, and so after later printed lines.
+        return [line for _, line in sorted(lines, key=lambda pair: pair[0])]
 
     def _executable(self, bundle_id):
         app = self.target.apps().get(check_bundle_id(bundle_id))
@@ -541,6 +574,7 @@ class Driver:
             if len(hits) > 1:
                 raise CtlError(f"Several pictures are labelled {hits[0]['label']!r}, so none was picked")
             self._tap_found(app, hits[0])
+            picked = hits[0]["label"]
         except Exception:
             self._cancel(app)
             raise
@@ -552,7 +586,7 @@ class Driver:
                 self._tap_found(app, button)
 
         self.wait_for(closed, timeout=15, interval=1, what="the photo picker to close")
-        return {"picked": labels[0]}
+        return {"picked": picked}
 
     def pick_file(self, name, app, timeout=20):
         """In the Files picker, which `app` has just opened, pick the file `add_file` added under this name, by
@@ -608,6 +642,98 @@ class Driver:
         except Exception as err:
             raise CtlError(f"Cannot read the preferences of {bundle_id}: {err}") from None
         return {k: _plain(values[k]) for k in keys if k in values}
+
+    # ---- the probe: ISCProbe, built into a debug build of the app (see probe/) -------------------------------
+
+    def _probed_app(self):
+        """The app in front, for probe commands not told which: they need the runner only to find it."""
+        self.runner.require()
+        app = self.front()
+        if app == SPRINGBOARD or app in SYSTEM_APPS:
+            raise CtlError("No app of yours is in front. Name the one with the probe: --app <bundle id>")
+        return app
+
+    def _probe_file(self, bundle_id, name):
+        """The text of one of the probe's files in the app's container, or None if there is none."""
+        with tempfile.TemporaryDirectory() as directory:
+            copy = Path(directory) / "copy"
+            try:
+                self.target.get_file(check_bundle_id(bundle_id), f"{PROBE_DIR}/{name}", copy)
+            except CtlError:
+                return None
+            return copy.read_text(encoding="utf-8", errors="replace") if copy.exists() else None
+
+    def _probe_json(self, bundle_id, name):
+        text = self._probe_file(bundle_id, name)
+        if text is None:
+            return None
+        try:
+            return json.loads(text)
+        except ValueError as err:
+            raise CtlError(f"The probe's {name} in {bundle_id} is unreadable: {err}") from None
+
+    def probe_info(self, bundle_id=None):
+        """That the app has the probe: its version, process id, start time and the handlers it registered."""
+        bundle_id = bundle_id or self._probed_app()
+        info = self._probe_json(bundle_id, "probe.json")
+        if info is None:
+            raise CtlError(
+                f"{bundle_id} has no probe, or it has not run since it was installed. Build the app in debug with "
+                "ISCProbe, call ISCProbe.start(), and launch it: see the README, The probe."
+            )
+        return {"app": bundle_id, **info, "started": datetime.fromtimestamp(info["started"]) if "started" in info else None}
+
+    def probe_state(self, bundle_id=None, keys=None):
+        """The values the app published with ISCProbe.set: all, or those named."""
+        bundle_id = bundle_id or self._probed_app()
+        state = self._probe_json(bundle_id, "state.json")
+        if state is None:
+            self.probe_info(bundle_id)  # says why
+            return {}
+        values = state.get("values", {})
+        return {k: values[k] for k in keys if k in values} if keys else values
+
+    def probe_call(self, bundle_id, name, arguments=None, timeout=10):
+        """Ask the app's handler `name`, which it registered with ISCProbe.handle, and return its answer. The app has
+        to be running in front: iOS suspends apps in the background."""
+        bundle_id = bundle_id or self._probed_app()
+        if not _CALL_RE.fullmatch(name or ""):
+            raise CtlError(f"Bad handler name: {name or '(none)'}")
+        call = os.urandom(8).hex()
+        try:
+            body = json.dumps({"id": call, "name": name, "arguments": dict(arguments or {})}, ensure_ascii=False)
+        except (TypeError, ValueError) as err:
+            raise CtlError(f"probe call {name}: the arguments must be what JSON can hold: {err}") from None
+        handlers = self.probe_info(bundle_id).get("handlers", [])
+        if name not in handlers:
+            raise CtlError(f"{bundle_id} has no probe handler '{name}'. It registered: {', '.join(handlers) or 'none'}")
+        with tempfile.TemporaryDirectory() as directory:
+            request = Path(directory) / "request.json"
+            request.write_text(body, encoding="utf-8")
+            self.target.put_file(bundle_id, request, f"{PROBE_DIR}/requests/{call}.json")
+        answer = self.wait_for(
+            lambda: self._probe_json(bundle_id, f"answers/{call}.json"), timeout=timeout, interval=0.3,
+            what=f"{bundle_id} to answer '{name}' (it must be running in front)",
+        )  # fmt: skip
+        if "error" in answer:
+            raise CtlError(f"probe call {name}: {answer['error']}")
+        return answer.get("result")
+
+
+PROBE_DIR = "Library/Caches/ios-session-ctl"
+_CALL_RE = re.compile(r"[A-Za-z][\w.-]{0,63}", re.A)
+
+
+def probe_log_line(record):
+    """A line of the probe's log, as `log show --style compact` writes one."""
+    when = datetime.fromtimestamp(float(record["t"])).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    level = str(record.get("level") or "")[:1].upper() or "-"
+    if record.get("source") == "log":
+        where = f"[{record.get('subsystem', '')}:{record.get('category', '')}]"
+    else:
+        where = f"[{record.get('source', '?')}]"
+    return f"{when} {level} {record.get('pid', '?')} {where} {record.get('message', '')}"
+
 
 def _plain(value):
     """A property list value, as JSON holds it."""

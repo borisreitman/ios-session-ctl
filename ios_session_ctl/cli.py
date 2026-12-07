@@ -53,7 +53,13 @@ USAGE = """Drive an app on an iOS simulator or a connected iPhone, from the shel
         unless --time-limit says otherwise (up to 600); stopped after 10 s without a command (--idle-timeout).
   ios-session-ctl recording-annotation <text>  a note in the history of the open recording
   ios-session-ctl logs [--app B] [--subsystem S] [--category C] [--grep S|/regex/] [--since MARK] [--limit N] [--text]
-  ios-session-ctl logs mark                   the time, to pass to --since later (simulators only)
+  ios-session-ctl logs mark                   the time, to pass to --since later
+        a simulator's log; on a device, the log the app's probe keeps (a debug build with ISCProbe)
+  ios-session-ctl probe                       whether the app has the probe, and the handlers it registered
+  ios-session-ctl probe state [<key>...]      the values the app published with ISCProbe.set
+  ios-session-ctl probe call <name> [<key>=<value>...] [--timeout s]
+        ask a handler the app registered with ISCProbe.handle. A value is read as JSON if it can be (3, true,
+        [1,2]), else taken as text. The app has to be running in front.
   ios-session-ctl app <bundle id>             installed version, state, process id
   ios-session-ctl launch <bundle id> [-- <arguments>...]   bring it to the front; with arguments, start it afresh
   ios-session-ctl stop | restart <bundle id>
@@ -179,6 +185,20 @@ def _required(value, usage):
 
 def _first(args):
     return args[0] if args else None
+
+
+def probe_arguments(pairs):
+    """`key=value` pairs for a probe call. A value is read as JSON if it can be, else taken as text."""
+    arguments = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            raise CtlError(f"probe call: arguments are <key>=<value>, got '{pair}'")
+        try:
+            arguments[key] = json.loads(value)
+        except ValueError:
+            arguments[key] = value
+    return arguments
 
 
 def register_device(args):
@@ -456,6 +476,18 @@ def _run(argv, journal):
             limit=_number(options.get("limit"), "limit", 500),
         )  # fmt: skip
         return show_lines(result["lines"]) if options.get("text") else show(result)
+    if command == "probe":
+        action = _first(args) or "info"
+        if action == "info":
+            return show(connected().probe_info(app))
+        if action == "state":
+            return show(connected().probe_state(app, args[1:]))
+        if action == "call":
+            options, positional = parse_options(args[1:], {"--timeout": "value"}, "probe call")
+            name = _required(_first(positional), "probe call <name> [<key>=<value>...] [--timeout s]")
+            return show(connected().probe_call(app, name, probe_arguments(positional[1:]),
+                                               timeout=_number(options.get("timeout"), "timeout", 10)))  # fmt: skip
+        raise CtlError("usage: probe [state [<key>...] | call <name> [<key>=<value>...] [--timeout s]]")
     if command == "app":
         return show(driver().app_info(_required(_first(args), "app <bundle id>")))
     if command == "launch":

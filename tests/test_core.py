@@ -96,8 +96,10 @@ class SnapshotTest(unittest.TestCase):
 class PickerTest(unittest.TestCase):
     def test_labels(self):
         now = datetime(2026, 12, 6, 12, 0)
-        self.assertEqual(driver.picker_labels(datetime(2026, 12, 7, 0, 12), now),
-                         ["Photo, December 07, 12:12 AM", "Photo, December 07, 00:12"])  # fmt: skip
+        self.assertEqual(driver.picker_labels(datetime(2026, 12, 7, 0, 12), now), [
+            "Photo, December 07, 12:12\u202fAM", "Photo, December 07, 00:12",
+            "Screenshot, December 07, 12:12\u202fAM", "Screenshot, December 07, 00:12",
+        ])  # fmt: skip
         self.assertEqual(driver.picker_labels(datetime(2018, 3, 30, 12, 14), now)[0], "Photo, March 30, 2018, 12:14 PM")
 
     def test_file_paths_stay_inside(self):
@@ -105,6 +107,112 @@ class PickerTest(unittest.TestCase):
         for bad in ("../x", "a/../b", ".hidden", "a b", ""):
             with self.assertRaises(CtlError):
                 driver.files_path(bad)
+
+
+class FakeContainer:
+    """A device's app containers, for the probe's files: {(bundle id, path): text}. `answer` plays the app, answering
+    a request as it is put there."""
+
+    kind, is_simulator, udid = "device", False, "00008110-TEST"
+
+    def __init__(self, files=None, answer=None):
+        self.files = dict(files or {})
+        self.answer = answer
+        self.put = []
+
+    def get_file(self, bundle_id, path, destination):
+        if (bundle_id, path) not in self.files:
+            raise CtlError(f"no {path}")
+        Path(destination).write_text(self.files[(bundle_id, path)], encoding="utf-8")
+
+    def put_file(self, bundle_id, source, path):
+        request = json.loads(Path(source).read_text(encoding="utf-8"))
+        self.put.append((bundle_id, path, request))
+        if self.answer:
+            self.files[(bundle_id, f"{driver.PROBE_DIR}/answers/{request['id']}.json")] = json.dumps(self.answer(request))
+
+    def require_unlocked(self):
+        pass
+
+
+APP = "com.example.sample"
+
+
+def probe_driver(files=None, answer=None):
+    files = {(APP, f"{driver.PROBE_DIR}/{name}"): text for name, text in (files or {}).items()}
+    return driver.Driver("t", FakeContainer(files, answer), mock.Mock(host="x.host"))
+
+
+def record(t, message, **fields):
+    return json.dumps({"t": t, "pid": 7, "message": message, **fields})
+
+
+class ProbeTest(unittest.TestCase):
+    INFO = json.dumps({"version": "1", "pid": 7, "started": 1700000000, "handlers": ["model", "fail"]})
+
+    def test_device_logs_come_from_the_probe_in_order(self):
+        since = datetime(2026, 12, 7, 1, 0, 0)
+        t = since.timestamp()
+        d = probe_driver({
+            "probe.json": self.INFO,
+            "log.1.jsonl": record(t - 60, "too early", source="stdout") + "\n" + record(t + 1, "rotated", source="stdout"),
+            "log.jsonl": "\n".join([
+                record(t + 3, "printed", source="stdout"),
+                record(t + 2, "greeted Ada", source="log", level="info", subsystem="s.sample", category="SAMPLE"),
+                '{"t": 17000',  # cut short as it was copied
+            ]),
+        })  # fmt: skip
+        lines = d.logs(app=APP, since=since.strftime("%Y-%m-%d %H:%M:%S"))["lines"]
+        self.assertEqual([line.rsplit("] ", 1)[1] for line in lines], ["rotated", "greeted Ada", "printed"])
+        self.assertIn(" I 7 [s.sample:SAMPLE] greeted Ada", lines[1])
+        self.assertIn(" - 7 [stdout] printed", lines[2])
+        only = d.logs(app=APP, subsystem="s.sample", grep="/ada/")["lines"]
+        self.assertEqual(len(only), 1)
+
+    def test_an_app_without_the_probe_says_so(self):
+        d = probe_driver()
+        for call in (lambda: d.logs(app=APP), lambda: d.probe_state(APP), lambda: d.probe_call(APP, "model")):
+            with self.assertRaisesRegex(CtlError, "has no probe"):
+                call()
+
+    def test_state(self):
+        d = probe_driver({"probe.json": self.INFO, "state.json": json.dumps({"values": {"a": 1, "b": [2]}})})
+        self.assertEqual(d.probe_state(APP), {"a": 1, "b": [2]})
+        self.assertEqual(d.probe_state(APP, ["b", "c"]), {"b": [2]})
+
+    def test_a_call_is_answered_by_the_app(self):
+        def app(request):
+            if request["name"] == "fail":
+                return {"id": request["id"], "error": "no such thing"}
+            return {"id": request["id"], "result": {"echo": request["arguments"]}}
+
+        d = probe_driver({"probe.json": self.INFO}, answer=app)
+        self.assertEqual(d.probe_call(APP, "model", {"n": 3}), {"echo": {"n": 3}})
+        bundle_id, path, request = d.target.put[0]
+        self.assertEqual((bundle_id, path), (APP, f"{driver.PROBE_DIR}/requests/{request['id']}.json"))
+        with self.assertRaisesRegex(CtlError, "no such thing"):
+            d.probe_call(APP, "fail")
+
+    def test_a_call_to_a_handler_not_registered_is_not_sent(self):
+        d = probe_driver({"probe.json": self.INFO})
+        with self.assertRaisesRegex(CtlError, "registered: model, fail"):
+            d.probe_call(APP, "erase")
+        for bad in ("", "../x", "a b"):
+            with self.assertRaisesRegex(CtlError, "Bad handler"):
+                d.probe_call(APP, bad)
+        self.assertEqual(d.target.put, [])
+
+    def test_no_answer_is_a_timeout(self):
+        d = probe_driver({"probe.json": self.INFO})
+        with self.assertRaises(CtlError) as caught:
+            d.probe_call(APP, "model", timeout=0.2)
+        self.assertEqual(caught.exception.exit_code, 124)
+
+    def test_cli_arguments(self):
+        self.assertEqual(cli.probe_arguments(["n=3", "name=Ada", "ok=true", "list=[1,2]", "text=a=b"]),
+                         {"n": 3, "name": "Ada", "ok": True, "list": [1, 2], "text": "a=b"})  # fmt: skip
+        with self.assertRaises(CtlError):
+            cli.probe_arguments(["novalue"])
 
 
 class GuardTest(unittest.TestCase):

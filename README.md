@@ -8,8 +8,9 @@ plugin offers "greet Ada" or "attach this PDF".
 you / test / agent --> CLI (Python) --TCP--> runner (XCUITest, stays running on the simulator or iPhone) --> any app
 ```
 
-- **Nothing is added to the tested app.** The runner looks at it from outside, through XCUITest, Apple's own UI
-  automation, as a UI test would.
+- **Nothing has to be added to the tested app.** The runner looks at it from outside, through XCUITest, Apple's own
+  UI automation, as a UI test would. A debug build may include the [probe](#the-probe), for its log on an iPhone and
+  for what its plugin wants to see or do inside it.
 - **The system's photo and Files pickers work.** A test can put a picture in the photo library, or a PDF where the
   Files picker finds it, and have the app pick it as a person would.
 - **No server on the computer.** Each command is one process. Plugins are Python files and run on the computer.
@@ -123,8 +124,9 @@ ios-session-ctl screenshot shot.png
 | `wait <criteria> [--gone] [--timeout s] [--interval ms]` | `--text` (part of a text, ignoring case), `--id`; 124 on timeout |
 | `screenshot [path]` | PNG |
 | `record start\|stop\|status`, `recording-annotation <text>` | a [video of the screen](#recording) and the commands run meanwhile |
-| `logs [--app B] [--subsystem S] [--category C] [--grep S\|/re/] [--since MARK] [--text]` | a simulator's log |
+| `logs [--app B] [--subsystem S] [--category C] [--grep S\|/re/] [--since MARK] [--text]` | a simulator's log; on an iPhone, the one the app's [probe](#the-probe) keeps |
 | `logs mark` | the time, to pass to `--since` later |
+| `probe`, `probe state [<key>...]`, `probe call <name> [<key>=<value>...]` | the app's [probe](#the-probe) |
 | `app <bundle id>` | installed version, state, process id |
 | `launch <bundle id> [-- <arguments>...]` | bring it to the front; with arguments, start it afresh with them |
 | `stop`, `restart <bundle id>` | |
@@ -214,7 +216,7 @@ a `start` line, a `command` line for each command, an `annotation` line for each
 
 | | |
 |---|---|
-| Recorder | `simctl io recordVideo` for a simulator, `devicectl device capture screen-record` for an iPhone, run on this computer by a watcher that `record start` leaves running |
+| Recorder | `simctl io recordVideo` for a simulator, `devicectl device capture screen-record` for an iPhone, run on this computer by a watcher that `record start` leaves running. Some iPhones refuse to record: an iPhone 13 mini with iOS 27.2.1 says *Screen Recording is not supported by this device* |
 | Length | 180 s, or `--time-limit` up to 600 |
 | Idle | stopped after 10 s without a command (`--idle-timeout`). A command counts for as long as it runs |
 | One at a time | one recording for each device, open from `start` until `stop` |
@@ -268,6 +270,7 @@ class Plugin:
 | wait | `wait_for(fn, timeout=, interval=, what=)`, `wait(text=, id=, gone=, timeout=)`, `wait_for_element(target, timeout=)`, `sleep(s)` |
 | app | `info()`, `launch(arguments=)`, `stop()`, `restart()` |
 | inside | `prefs(keys)` (UserDefaults), `list_files(dir)`, `logs(...)`, `log_mark()` |
+| probe | `probe()`, `probe_state(*keys)`, `probe_call(name, timeout=, **arguments)`: see [the probe](#the-probe) |
 | pictures | `add_picture(file, ahead=)`, `pick_picture(date, timeout=)`, `remove_pictures()` |
 | files | `add_file(file)`, `pick_file(name, timeout=)`, `remove_files()` |
 | other | `bundle_id`, `yes`, `is_simulator`, `permission_prompts` |
@@ -281,6 +284,66 @@ asc.click({"text": "Allow"}, allow=asc.permission_prompts)
 `prefs` and `list_files` need an app built by its developer, as one run from Xcode is. On a simulator, `prefs` asks the
 simulator for the values it holds now; on an iPhone, it reads the preferences file, which the system writes a moment
 after the app changes a value.
+
+### The probe
+
+What the runner sees is what a person sees. For what only the app knows, a debug build can include **ISCProbe**, a Swift
+package in [`probe/`](probe). It gives:
+
+- **The app's log on an iPhone,** where macOS lets only root read the system's: its `Logger` and `os_log` entries, and
+  what it prints. `logs` reads it. What Apple's frameworks log in the app's process is left out, unless
+  `start(systemLog: true)`.
+- **What a plugin wants to see or do inside the app,** which the app defines and its plugin uses:
+  - values the app publishes, with `ISCProbe.set(key, value)`, which the plugin reads with `asc.probe_state()`;
+  - handlers the app registers, with `ISCProbe.handle(name) { arguments in ... }`, which the plugin calls with
+    `asc.probe_call(name, key=value, ...)`. They run on the main actor.
+
+Add the package to the app (File → Add Package Dependencies → Add Local, or by URL), then:
+
+```swift
+#if DEBUG
+import ISCProbe
+#endif
+
+@main
+struct MyApp: App {
+    init() {
+        #if DEBUG
+        ISCProbe.start()
+        ISCProbe.handle("cart") { _ in ["items": Cart.shared.items.count] }
+        ISCProbe.handle("sign-in-as") { arguments in
+            try Session.shared.signIn(as: arguments["user"] as? String ?? "")   // what a test may skip the screens for
+            return true
+        }
+        #endif
+    }
+    ...
+}
+```
+
+```python
+class Plugin:
+    def cart(self):
+        return self.asc.probe_call("cart")["items"]
+```
+
+```bash
+ios-session-ctl --app com.me.app probe                         # the probe's version and the handlers registered
+ios-session-ctl --app com.me.app probe call sign-in-as user=kay
+ios-session-ctl --app com.me.app logs --subsystem com.me.app --text
+```
+
+- **Debug builds only.** Everything in the package is compiled under `#if DEBUG`, and does nothing in other builds; the
+  calls in the app should be inside `#if DEBUG` too. The app's Debug configuration must define `DEBUG`
+  (`SWIFT_ACTIVE_COMPILATION_CONDITIONS`), as Xcode's templates do.
+- **No server, no port.** The probe reads and writes files in the app's container, `Library/Caches/ios-session-ctl/`,
+  and this computer copies them with `simctl` or `devicectl`: the log (`log.jsonl`, up to 2 MB, then `log.1.jsonl`),
+  `state.json`, `probe.json`, and each call's request and answer.
+- **A call needs the app running in front;** iOS suspends it in the background. It takes a second or two on an iPhone.
+- **Handlers are not guarded** as taps are. Register only what a test may do.
+
+The [sample app](sample-app/SampleApp/SampleApp.swift) includes it, and its plugin's `model`, `set-greet-count`,
+`greeting` and `log` use it.
 
 ### Another build of the app
 
@@ -374,7 +437,9 @@ This proves who is at each end, but **encrypts nothing**. On a simulator, the ru
 ## Limits
 
 - A locked device has to be unlocked by hand, and the runner cannot start on one.
-- `logs` works for simulators only: macOS lets only root read an iPhone's log.
+- On an iPhone, `logs` reads only the log of an app with the [probe](#the-probe): macOS lets only root read the
+  system's log.
+- Screen recording does not work on every iPhone (see [Recording](#recording)).
 - `hide-keyboard` needs a button for it; iOS has no general way to close the keyboard.
 - The photo and Files pickers are made for English.
 - Screens that the system protects, and secure text, show as they would in a screenshot.
@@ -397,6 +462,8 @@ This proves who is at each end, but **encrypts nothing**. On a simulator, the ru
 ```bash
 .venv/bin/python -m unittest discover -s tests -t .      # no simulator or device needed
 sample-app/tools/build.sh <nickname>                      # build the sample app and install it there
+# On an iPhone the sample app's bundle id holds the team: ios-session-ctl.<team ID>.sample. Say so once:
+#   ios-session-ctl plugin-bundle sample ios-session-ctl.<team ID>.sample
 ios-session-ctl --plugin-dir sample-app/automation plugin.sample greet Ada
 ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-image photo.png
 ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file report.pdf
@@ -406,5 +473,6 @@ ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file rep
 |---|---|
 | `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), plugins, recording |
 | `runner/` | the runner and its host app. Raise `runnerVersion` in `Runner.swift` when you change it |
+| `probe/` | ISCProbe, the Swift package a debug build of an app may include. Raise `Probe.version` when you change it |
 | `sample-app/` | a small SwiftUI app, which can also attach a picture and a file, and its plugin |
 | `tests/` | tests with stand-ins for the runner and Xcode's tools |

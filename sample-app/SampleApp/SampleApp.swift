@@ -6,12 +6,34 @@ import os
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+#if DEBUG
+import ISCProbe
+#endif
 
 let log = Logger(subsystem: "ios-session-ctl.sample", category: "SAMPLE")
 
 @main
 struct SampleApp: App {
-    @StateObject private var model = Model()
+    @StateObject private var model = Model.shared
+
+    init() {
+        #if DEBUG
+        // The probe copies the log for `ios-session-ctl logs` on an iPhone. The handlers are this app's own: its
+        // plugin, ../automation/sample.py, calls them with asc.probe_call.
+        ISCProbe.start()
+        let model = Model.shared
+        ISCProbe.handle("model") { _ in
+            ["greetCount": model.greetCount, "lastName": model.lastName]
+        }
+        ISCProbe.handle("set-greet-count") { arguments in
+            guard let count = arguments["count"] as? Int, count >= 0 else {
+                throw ISCProbeError("count: give a whole number, 0 or more")
+            }
+            model.greetCount = count
+            return count
+        }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -25,6 +47,8 @@ struct SampleApp: App {
 
 @MainActor
 final class Model: ObservableObject {
+    static let shared = Model()
+
     @AppStorage("greetCount") var greetCount = 0
     @AppStorage("lastName") var lastName = ""
 }
@@ -46,6 +70,10 @@ struct HomeView: View {
                     model.greetCount += 1
                     model.lastName = name
                     log.info("greeted \(name, privacy: .public)")
+                    print("greet pressed, count \(model.greetCount)")
+                    #if DEBUG
+                    ISCProbe.set("greeting", greeting)
+                    #endif
                 }
                 .accessibilityIdentifier("greet_button")
                 .disabled(name.isEmpty)

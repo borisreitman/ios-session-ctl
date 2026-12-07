@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5A0000000000000000000903 /* ISCProbe in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000902 /* ISCProbe */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 /* End PBXContainerItemProxy section */
 
@@ -22,6 +26,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A0000000000000000000903 /* ISCProbe in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -63,6 +68,9 @@
 				5A0000000000000000000301 /* SampleApp */,
 			);
 			name = SampleApp;
+			packageProductDependencies = (
+				5A0000000000000000000902 /* ISCProbe */,
+			);
 			productName = SampleApp;
 			productReference = 5A0000000000000000000201 /* SampleApp.app */;
 			productType = "com.apple.product-type.application";
@@ -91,6 +99,9 @@
 			);
 			mainGroup = 5A0000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5A0000000000000000000901 /* XCLocalSwiftPackageReference "../probe" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A0000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -142,6 +153,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -185,6 +197,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5A0000000000000000000901 /* XCLocalSwiftPackageReference "../probe" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../probe;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5A0000000000000000000902 /* ISCProbe */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ISCProbe;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5A0000000000000000000001 /* Project object */;
 }
