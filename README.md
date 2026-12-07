@@ -191,7 +191,9 @@ ios-session-ctl remove-files trip                      # that folder; a file; or
 - **They are [temporary](#temporary-files) too.**
 
 Plugins have `asc.add_file(file)`, `asc.remove_files()` and `asc.pick_file(name)`, which searches the Files picker for
-the name, taps the file, and returns when the picker has closed. The app has to accept the file's type.
+the name, taps the file, and returns when the picker has closed. The app has to accept the file's type. On an iPhone
+the picker's elements report frames from its own origin, below the status bar; `pick_file` finds that origin in the
+app's tree and taps where they really are.
 
 ## Recording
 
@@ -265,8 +267,8 @@ class Plugin:
 
 | | `asc` |
 |---|---|
-| look | `front()`, `ui()` (elements: `find`, `matches`, `has`, `one`, `texts`, `contains_text`), `screenshot(path)` |
-| act | `click(target)`, `type(target, text, append=, submit=)`, `press(key, ...)`, `scroll(direction, target=)`, `hide_keyboard()` |
+| look | `front()`, `ui()` (elements: `find`, `matches`, `has`, `one`, `texts`, `contains_text`; `all` has also those not listed), `screenshot(path)`, `pixels()` |
+| act | `click(target)`, `tap(x, y)`, `type(target, text, append=, submit=)`, `press(key, ...)`, `scroll(direction, target=)`, `hide_keyboard()` |
 | wait | `wait_for(fn, timeout=, interval=, what=)`, `wait(text=, id=, gone=, timeout=)`, `wait_for_element(target, timeout=)`, `sleep(s)` |
 | app | `info()`, `launch(arguments=)`, `stop()`, `restart()` |
 | inside | `prefs(keys)` (UserDefaults), `list_files(dir)`, `logs(...)`, `log_mark()` |
@@ -274,6 +276,11 @@ class Plugin:
 | pictures | `add_picture(file, ahead=)`, `pick_picture(date, timeout=)`, `remove_pictures()` |
 | files | `add_file(file)`, `pick_file(name, timeout=)`, `remove_files()` |
 | other | `bundle_id`, `yes`, `is_simulator`, `permission_prompts` |
+
+`pixels()` reads the screen's colors from a screenshot, by points as frames give them: `rgb(x, y)` returns
+`(red, green, blue)`; `width`, `height` and `scale` describe the screen. It takes about a second on an iPhone. With it a
+plugin can check what a picture shows. `tap(x, y)` taps a point in the plugin's app, for an element that `ui().all`
+has but `click` will not take, such as a picture without a label. Guards still apply.
 
 A plugin acts only on its own app. To answer a system alert, say so in that call:
 

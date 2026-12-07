@@ -93,6 +93,36 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(ui.signature(printed), ui.signature(element))
 
 
+def bmp(rows, top_down=True):
+    """A 24-bit BMP of rows of (r, g, b)."""
+    width, height = len(rows[0]), len(rows)
+    pad = b"\0" * ((4 - width * 3 % 4) % 4)
+    body = b"".join(b"".join(bytes((b, g, r)) for r, g, b in row) + pad for row in (rows if top_down else rows[::-1]))
+    header = (b"BM" + (54 + len(body)).to_bytes(4, "little") + bytes(4) + (54).to_bytes(4, "little")
+              + (40).to_bytes(4, "little") + width.to_bytes(4, "little")
+              + (-height if top_down else height).to_bytes(4, "little", signed=True)
+              + (1).to_bytes(2, "little") + (24).to_bytes(2, "little") + bytes(24))  # fmt: skip
+    return header + body
+
+
+class PixelsTest(unittest.TestCase):
+    RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
+
+    def test_points_are_scaled_and_rows_read_either_way(self):
+        rows = [[self.RED] * 3 + [self.BLUE] * 3] * 3 + [[self.WHITE] * 6] * 3  # 6 x 6 pixels, a 2 x 2 point screen
+        for top_down in (True, False):
+            pixels = ui.Pixels.from_bmp(bmp(rows, top_down), screen_width=2)
+            self.assertEqual((pixels.scale, pixels.width, pixels.height), (3, 2, 2))
+            self.assertEqual(pixels.rgb(0.5, 0.5), self.RED)
+            self.assertEqual(pixels.rgb(1.5, 0.5), self.BLUE)
+            self.assertEqual(pixels.rgb(1.5, 1.5), self.WHITE)
+            self.assertEqual(pixels.rgb(9, -1), self.BLUE)  # clamped
+
+    def test_not_a_bmp(self):
+        with self.assertRaises(CtlError):
+            ui.Pixels.from_bmp(b"\x89PNG" + bytes(60), screen_width=2)
+
+
 class PickerTest(unittest.TestCase):
     def test_labels(self):
         now = datetime(2026, 12, 6, 12, 0)

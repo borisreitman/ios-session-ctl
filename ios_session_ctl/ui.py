@@ -286,3 +286,40 @@ def _contains(outer, inner):
             return outer.label == inner.label or not inner.label
         p = p.parent
     return False
+
+
+class Pixels:
+    """The colors of a screenshot, looked up by points, as frames give them. `width` and `height` are in points;
+    `scale` is pixels per point."""
+
+    def __init__(self, data, width_px, height_px, row_bytes, depth, top_down, scale):
+        self._data, self._row, self._depth, self._top_down = data, row_bytes, depth, top_down
+        self.width_px, self.height_px, self.scale = width_px, height_px, scale
+        self.width, self.height = width_px / scale, height_px / scale
+
+    @classmethod
+    def from_bmp(cls, data, screen_width):
+        """From an uncompressed BMP of 24 or 32 bits a pixel, as `sips -s format bmp` writes, of a screen
+        `screen_width` points wide."""
+        if data[:2] != b"BM" or len(data) < 54:
+            raise CtlError("Not a BMP")
+        offset = int.from_bytes(data[10:14], "little")
+        width = int.from_bytes(data[18:22], "little", signed=True)
+        height = int.from_bytes(data[22:26], "little", signed=True)
+        bits = int.from_bytes(data[28:30], "little")
+        compression = int.from_bytes(data[30:34], "little")
+        if bits not in (24, 32) or compression != 0 or width <= 0 or not height:
+            raise CtlError(f"Unexpected BMP: {width}x{height}, {bits} bits, compression {compression}")
+        depth = bits // 8
+        row = (width * depth + 3) // 4 * 4
+        return cls(memoryview(data)[offset:], width, abs(height), row, depth, height < 0, width / screen_width)
+
+    def rgb(self, x, y):
+        """The color at a point, as (red, green, blue). Points outside the screen are clamped to its edge."""
+        px = min(max(int(x * self.scale), 0), self.width_px - 1)
+        py = min(max(int(y * self.scale), 0), self.height_px - 1)
+        if not self._top_down:
+            py = self.height_px - 1 - py
+        at = py * self._row + px * self._depth
+        blue, green, red = self._data[at : at + 3]
+        return red, green, blue

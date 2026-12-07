@@ -46,6 +46,10 @@ class AppSession:
     def screenshot(self, path=None):
         return self.driver.screenshot(path)
 
+    def pixels(self):
+        """The colors on screen, looked up by points as frames give them: `rgb(x, y)`, `width`, `height`, `scale`."""
+        return self.driver.pixels(self.bundle_id)
+
     # acting, on this app only unless a call passes `allow`: a bundle id or a list of them
     @property
     def permission_prompts(self):
@@ -57,6 +61,11 @@ class AppSession:
 
     def click(self, target, allow=None):
         return self.driver.click(target, only=self._only(allow))
+
+    def tap(self, x, y, allow=None):
+        """Tap a point, in points, such as the middle of an element that `ui().all` has but `click` will not take
+        (a picture without a label). Guards apply."""
+        return self.driver.tap(x, y, only=self._only(allow))
 
     def type(self, target, text, allow=None, append=False, submit=False):
         return self.driver.type(target, text, append=append, submit=submit, only=self._only(allow))

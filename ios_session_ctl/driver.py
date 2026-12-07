@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from .common import CtlError, Locked, cache_directory, run, write_private
 from .runner import Stale
-from .ui import Snapshot, describe_element, expect, is_element, parse_target, ref_of, show_target, signature
+from .ui import Pixels, Snapshot, describe_element, expect, is_element, parse_target, ref_of, show_target, signature
 from .xcrun import check_bundle_id
 
 SPRINGBOARD = "com.apple.springboard"
@@ -49,6 +49,31 @@ def picker_labels(date, now=None):
     day = f"{date:%B} {date:%d}" + ("" if date.year == now.year else f", {date.year}")
     twelve = f"{date.hour % 12 or 12}:{date:%M}\u202f{'AM' if date.hour < 12 else 'PM'}"
     return [f"{kind}, {day}, {time}" for kind in ("Photo", "Screenshot") for time in (twelve, f"{date:%H:%M}")]
+
+
+def remote_origin(tree, inner_id):
+    """Where, on the screen, the elements around the one with this id count their frames from: (0, 0), unless they
+    are in a system picker hosted in the app (a remote view), which counts from its own origin. On an iPhone the
+    Files picker's origin is below the status bar, and its elements report frames as if it were at the top. In the
+    app's tree, the host is a view whose child starts again at (0, 0), with the same size. None if no element has
+    the id."""
+
+    def frame(node):
+        return (list(node.get("frame", [])) + [0, 0, 0, 0])[:4]
+
+    def walk(node, origin):
+        if node.get("id") == inner_id:
+            return origin
+        x, y, w, h = frame(node)
+        for child in node.get("children", []):
+            cx, cy, cw, ch = frame(child)
+            restarts = (cx, cy) == (0, 0) and (x, y) != (0, 0) and (cw, ch) == (w, h)
+            found = walk(child, (origin[0] + x, origin[1] + y) if restarts else origin)
+            if found is not None:
+                return found
+        return None
+
+    return walk(tree, (0, 0)) if tree else None
 
 
 def guard_matches(rule, element):
@@ -236,12 +261,15 @@ class Driver:
         element = self._touch(act)
         return {"clicked": describe_element(element)}
 
-    def tap(self, x, y):
+    def tap(self, x, y, only=None):
+        """Tap a point. With `only`, the first of those apps has to be in front."""
         point = [_number(x), _number(y)]
         if not all(math.isfinite(n) and n >= 0 for n in point):
             raise CtlError("tap needs two coordinates, in points")
-        if not self.yes:
-            self.check_guards(self.ui(), point)
+        if only or not self.yes:
+            ui = self.ui(only[0] if only else None)  # an error if that app is not in front
+            if not self.yes:
+                self.check_guards(ui, point)
         self.ask("tap", x=point[0], y=point[1])
         return {"tapped": point}
 
@@ -383,6 +411,15 @@ class Driver:
         target.parent.mkdir(parents=True, exist_ok=True)
         self.target.screenshot(target)
         return {"saved": str(path), "bytes": target.stat().st_size}
+
+    def pixels(self, app=None):
+        """The colors on screen, from a screenshot, looked up by points: `rgb(x, y)`, `width`, `height`, `scale`."""
+        screen = self.ui(app).all[0].frame  # the application spans the screen
+        with tempfile.TemporaryDirectory() as folder:
+            png, bmp = Path(folder) / "screen.png", Path(folder) / "screen.bmp"
+            self.target.screenshot(png)
+            run(["sips", "-s", "format", "bmp", str(png), "--out", str(bmp)], timeout=30)
+            return Pixels.from_bmp(bmp.read_bytes(), screen[2])
 
     def log_mark(self):
         """The time, in the form `logs --since` takes."""
@@ -597,18 +634,39 @@ class Driver:
         stem, ext = PurePosixPath(name).stem, PurePosixPath(name).suffix.lstrip(".")
         shown = f"{stem}, {ext}" if ext else stem
 
+        origin, before = (0, 0), None
+
+        def on_screen(found):
+            x, y, w, h = found["frame"]
+            return {**found, "frame": [x + origin[0], y + origin[1], w, h]}
+
         def field():
+            # Only once it stays where it is: the picker slides in.
+            nonlocal origin, before
             fields = self._query(app, type="searchField")
-            return fields[0] if fields else None
+            if not fields:
+                return None
+            origin = remote_origin(self.ask("dump", app=app, wait=60).get("tree"), "Browse View (Picker)") or (0, 0)
+            seen = (origin, fields[0]["frame"])
+            settled, before = seen == before, seen
+            return on_screen(fields[0]) if settled else None
 
         def hits():
-            cells = [e for e in self._query(app, type="cell", contains=stem) if e.get("id") == shown or (e.get("label") or "").startswith(f"{shown},")]
+            cells = [on_screen(e) for e in self._query(app, type="cell", contains=stem) if e.get("id") == shown or (e.get("label") or "").startswith(f"{shown},")]
             return cells or None
 
         try:
             search = self.wait_for(field, timeout=timeout, interval=1, what="the Files picker's search field")
             given = {**{k: search.get(k, "") for k in ("type", "id", "label")}, "frame": search["frame"], "value": search.get("value", "")}
-            self.ask("type", app=app, text=stem, field=given, clear=True, check=False, wait=60)
+            for attempt in range(3):
+                try:
+                    self.ask("type", app=app, text=stem, field=given, clear=True, check=False, wait=60)
+                    break
+                except CtlError as err:
+                    # Just after the picker shows, its search field may not take the focus yet.
+                    if attempt == 2 or "no keyboard" not in str(err):
+                        raise
+                    time.sleep(1)
             cells = self.wait_for(hits, timeout=timeout, interval=1, what=f"a file named {name!r} in the Files picker")
             if len(cells) > 1:
                 raise CtlError(f"Several files are named {name!r}, so none was picked")
