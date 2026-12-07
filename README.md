@@ -1,0 +1,410 @@
+# ios-session-ctl
+
+Drive an app on an iOS simulator or a connected iPhone from the shell, with plugins that give a logical view of a
+particular app. It is meant for testing and development, including by coding agents: instead of "tap at 195,271", a
+plugin offers "greet Ada" or "attach this PDF".
+
+```
+you / test / agent --> CLI (Python) --TCP--> runner (XCUITest, stays running on the simulator or iPhone) --> any app
+```
+
+- **Nothing is added to the tested app.** The runner looks at it from outside, through XCUITest, Apple's own UI
+  automation, as a UI test would.
+- **The system's photo and Files pickers work.** A test can put a picture in the photo library, or a PDF where the
+  Files picker finds it, and have the app pick it as a person would.
+- **No server on the computer.** Each command is one process. Plugins are Python files and run on the computer.
+- **JSON output.** Errors are `{"error": ...}` with a non-zero exit status; 124 is a timeout.
+
+It is the iOS counterpart of [android-session-ctl](../android-session-ctl), with the same commands where iOS allows.
+
+## License
+
+[MIT](LICENSE).
+
+It can read whatever is on the simulator's or iPhone's screen, tap and type. The [runner](#the-runner) that does it is
+built on your computer from its source, in [`runner/`](runner).
+
+## Requirements
+
+- A Mac with Xcode (tried with Xcode 27.2), and its command line tools selected.
+- Python 3.10 or later. One package, `cryptography`, goes into the repository's `.venv`. The `/usr/bin/python3` that
+  comes with macOS is too old.
+- A simulator, or an iPhone connected by cable, with:
+  - **Developer Mode** on (Settings → Privacy & Security → Developer Mode).
+  - **Settings → Developer → Enable UI Automation** on.
+  - A development team to sign the runner: any Apple ID's team works in Xcode, but a free one's builds expire
+    after 7 days and must be trusted under Settings → General → VPN & Device Management.
+- Tried on an iPhone 17e simulator with iOS 27.2, and an iPhone 13 mini with iOS 27.2.1.
+
+## Setup
+
+1. Install the command, from the repository:
+
+   ```bash
+   python3 -m venv .venv && .venv/bin/pip install -e .
+   cp doc/ios-session-ctl ~/bin/ && chmod +x ~/bin/ios-session-ctl
+   # then set ROOT in ~/bin/ios-session-ctl to where this repository is
+   ```
+
+   Without the copy in `~/bin`, use `.venv/bin/ios-session-ctl`.
+2. [Register](#devices) each simulator or iPhone, and put the [runner](#the-runner) on it:
+
+   ```bash
+   ios-session-ctl devices                                   # booted simulators and connected iPhones
+   ios-session-ctl register-device sim 0A1B2C3D-4E5F-...     # once: your nickname, the udid `devices` shows
+   ios-session-ctl register-device mini 00008110-0001... --team ABCDE12345
+   ios-session-ctl -d mini runner install                    # once for each; builds, installs, starts
+   ios-session-ctl -d mini status
+   ```
+
+   **The team ID is yours, not the repository's.** It is in Xcode under Settings → Accounts, or in a project's
+   Signing & Capabilities. Give it per device with `--team`, once for all devices with `config team <ID>`, or in
+   `$IOS_SESSION_CTL_TEAM`. A simulator needs none.
+
+**Use a test device.** A computer that runs the runner can see the screen and act on every app.
+
+With several available, name one with `-d <nickname|udid|name>` or `$IOS_SESSION_CTL_DEVICE`. The tool never guesses
+between them.
+
+## Devices
+
+A simulator or device has to be registered before it can be used, much like a host in `~/.ssh/config`. They are kept
+in `~/.config/ios-session-ctl/devices.json`:
+
+```json
+{
+  "sim": {"udid": "0A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D", "kind": "simulator", "port": 8790},
+  "mini": {"udid": "00008110-0001234567890ABC", "kind": "device", "port": 8791, "team": "ABCDE12345"}
+}
+```
+
+| Property | Meaning |
+|---|---|
+| `udid` | required: as `devices` shows it |
+| `kind` | required: `simulator` or `device` |
+| `port` | where the runner listens. Chosen at registration, from 8790; `--port` chooses it |
+| `team` | a device's development team, to sign the runner with. Else `config team`, else `$IOS_SESSION_CTL_TEAM` |
+
+`register-device <nickname> [<udid>] [--port <number>] [--team <ID>]` with a nickname already registered renames it or
+changes its port or team. Without a udid, it takes the one simulator booted or iPhone connected.
+
+The runner's bundle ids begin with `ios-session-ctl.local` on a simulator, and `ios-session-ctl.<team ID>` on a device,
+so that they are unique to the team. `config bundle-prefix <prefix>` chooses another.
+
+## Looking and acting
+
+Work in a loop: **look, act, wait, look again.**
+
+```bash
+ios-session-ctl launch com.example.app
+ios-session-ctl snapshot --text                 # elements with refs e1, e2, ...
+ios-session-ctl type name_input "Ada"
+ios-session-ctl click greet_button
+ios-session-ctl wait --text "Hello, Ada" --timeout 10
+ios-session-ctl screenshot shot.png
+```
+
+| Command | What it does |
+|---|---|
+| `devices`, `registered-devices` | available simulators and iPhones; [registered](#devices) ones |
+| `register-device <nickname> [<udid>]` | define one, which every other command needs |
+| `config [team <ID> \| bundle-prefix <p>]` | defaults for every device |
+| `runner status\|install\|upgrade\|start\|stop` | the [runner](#the-runner) |
+| `status` | model, iOS version, lock, the app in front, keyboard, runner |
+| `snapshot [--text]` | elements on screen, with refs |
+| `find <target>`, `text` | matching elements; the visible texts |
+| `click <target>` | tap an element |
+| `type <target> <text> [--append] [--submit]` | replace a field's contents, or add to them; then Return |
+| `type --focused <text> [--submit]` | type into whatever has the focus |
+| `press <key>...` | `home`, `enter`, `delete`, `tab`, `escape`, `space`; `volumeup`, `volumedown` on a device |
+| `hide-keyboard` | press the keyboard's Done button, where the app has one |
+| `scroll [down\|up\|left\|right] [--in <target>]` | scroll the largest scrollable area, or the one named |
+| `tap <x> <y>`, `swipe <x1> <y1> <x2> <y2> [ms]` | by coordinates, in points |
+| `wait <criteria> [--gone] [--timeout s] [--interval ms]` | `--text` (part of a text, ignoring case), `--id`; 124 on timeout |
+| `screenshot [path]` | PNG |
+| `record start\|stop\|status`, `recording-annotation <text>` | a [video of the screen](#recording) and the commands run meanwhile |
+| `logs [--app B] [--subsystem S] [--category C] [--grep S\|/re/] [--since MARK] [--text]` | a simulator's log |
+| `logs mark` | the time, to pass to `--since` later |
+| `app <bundle id>` | installed version, state, process id |
+| `launch <bundle id> [-- <arguments>...]` | bring it to the front; with arguments, start it afresh with them |
+| `stop`, `restart <bundle id>` | |
+| `install <app>` | a `.app` built for that simulator or device, or an `.ipa`; keeps the app's data |
+| `add-picture <file> [--tag T] [--ahead s]`, `remove-pictures [<tag>]` | [pictures](#pictures) in the photo library |
+| `add-file <file> <subpath>`, `remove-files [<subpath>]` | [files](#files), such as PDFs, for the Files picker |
+| `help` | all of the above |
+
+**Which app.** A command looks at the app in front, unless `--app <bundle id>` names another. The app in front is
+found by asking the runner about the installed apps, the one last used first.
+
+**Targets.** A target is a ref from the last snapshot (`e4`), an accessibility identifier, or the exact label, value or
+placeholder. `id:<id>` and `text:<text>` say which. A target that matches several elements is refused. A ref is refused
+as *stale* when its element has moved or changed since the snapshot; so is a tap, when what was to be tapped is no
+longer there just before it.
+
+**Give controls accessibility identifiers** (`.accessibilityIdentifier("greet_button")` in SwiftUI). They are what
+targets and plugins rely on, as resource ids are on Android.
+
+`click` and `type` refuse disabled elements, and elements under the keyboard. A system alert, such as a permission
+prompt, is part of every snapshot while it shows; its elements are SpringBoard's.
+
+**A locked device is an error.** Commands that look at or touch the screen fail if it is locked, and say so.
+
+### Pictures
+
+```bash
+ios-session-ctl add-picture photo.png --ahead 3600     # {"date": "2026-12-07T01:28:00", "tag": "cli", ...}
+ios-session-ctl remove-pictures                       # all this tool added; or those of one tag
+```
+
+- The picture goes into the photo library, dated now and `--ahead` seconds, to the minute, by this computer's clock.
+  The photo picker labels it with that date, `Photo, December 07, 1:28 AM`, which is how a plugin finds it: **give it a
+  date no other picture has**, as `--ahead` does.
+- The runner's host app adds it, and removes it again. The first time, iOS asks whether the host app, *Session Ctl*,
+  may use the photo library; the runner answers **Allow Full Access**. Removing pictures, iOS asks to confirm; the runner
+  presses **Delete**.
+- Only pictures this tool added are removed. **They are [temporary](#temporary-files).**
+
+Plugins have `asc.add_picture(file, ahead=)` and `asc.remove_pictures()`, tagged with the app's bundle id, and
+`asc.pick_picture(date)`:
+
+```python
+date = asc.add_picture(file, ahead=3600)["date"]
+asc.click({"id": "attach_image_button"})   # whatever opens the photo picker in this app
+asc.pick_picture(date)
+```
+
+It finds the picture by its label, taps it, presses **Add** where the picker waits for it, and returns when the picker
+has closed. If two pictures have the label, or none shows within `timeout` seconds, none is picked and the picker is
+closed. **The device needs English.**
+
+### Files
+
+```bash
+ios-session-ctl add-file report.pdf trip/report.pdf    # {"path": "trip/report-3f9a2c1d.pdf", "name": "report-3f9a2c1d.pdf"}
+ios-session-ctl remove-files trip                      # that folder; a file; or, without a path, all
+```
+
+- The file goes into the host app's Documents folder, which the Files picker shows as **On My iPhone → Session Ctl**.
+- **The name gets a random ending,** so that a search finds this file alone. Take the name from the answer.
+- **They are [temporary](#temporary-files) too.**
+
+Plugins have `asc.add_file(file)`, `asc.remove_files()` and `asc.pick_file(name)`, which searches the Files picker for
+the name, taps the file, and returns when the picker has closed. The app has to accept the file's type.
+
+## Recording
+
+```bash
+ios-session-ctl record start --dir recordings
+ios-session-ctl recording-annotation "Test greeting someone by name"
+ios-session-ctl --plugin-dir sample-app/automation plugin.sample greet Ada
+ios-session-ctl record stop
+```
+
+```
+recordings/<session id>-<nickname>-<YYYYmmdd-HHMMSS>.mp4               the video
+recordings/<session id>-<nickname>-<YYYYmmdd-HHMMSS>.commands.jsonl    the commands, written as they finish
+```
+
+The session ID is `--session <id>`, else `$IOS_SESSION_CTL_SESSION`, else eight new random characters. The history has
+a `start` line, a `command` line for each command, an `annotation` line for each note and a `stop` line:
+
+```json
+{"event": "command", "at": 0.6, "time": "2026-12-06T23:30:06.098-07:00", "argv": ["plugin.sample", "greet", "Kay"], "exit": 0, "seconds": 4.9, "output": "Hello, Kay!"}
+```
+
+| | |
+|---|---|
+| Recorder | `simctl io recordVideo` for a simulator, `devicectl device capture screen-record` for an iPhone, run on this computer by a watcher that `record start` leaves running |
+| Length | 180 s, or `--time-limit` up to 600 |
+| Idle | stopped after 10 s without a command (`--idle-timeout`). A command counts for as long as it runs |
+| One at a time | one recording for each device, open from `start` until `stop` |
+
+**Redaction.** As in android-session-ctl: what `type` was given reads `(redacted)` unless the field was seen not to be
+a password field, and a plugin method's arguments are redacted if it fails or types into a password field. Annotations
+are never redacted. **The video shows whatever is on the screen.**
+
+## Plugins
+
+A plugin is a file, `<name>.py`, that describes one app: its screens, its actions and what must not be pressed by
+accident. Keep it in the app's own repository and tell the tool where to look.
+
+```bash
+ios-session-ctl --plugin-dir sample-app/automation plugin.sample help
+ios-session-ctl plugin-path add /path/to/app/automation       # remember the folder
+ios-session-ctl plugin.sample greet Ada
+ios-session-ctl plugin-list
+```
+
+Folders are searched in this order: `--plugin-dir`, `$IOS_SESSION_CTL_PLUGINS`, then the saved path.
+
+[`sample-app/automation/sample.py`](sample-app/automation/sample.py) is a complete example. In outline:
+
+```python
+class Plugin:
+    bundle_id = "com.example.app"                 # required: the app's usual bundle id
+    variants = r"^com\.example\.app(\.\w+)*$"     # optional: other ids that are this app
+    guards = [{"id": "erase_button", "reason": "Erases data"}]
+
+    def __init__(self, asc):
+        self.asc = asc
+
+    def help(self):
+        return {"namespace": "example", "methods": {"greet": "greet <name>"}}
+
+    def greet(self, name):
+        self.asc.type({"id": "name_input"}, name)
+        self.asc.click({"id": "greet_button"})
+        return self.asc.wait_for_element({"id": "greeting_text"}, timeout=10).text
+```
+
+- Every public method is a command: `say-hello` calls `say_hello`. Arguments arrive as strings.
+- A method returns what is to be printed: anything JSON can hold, or elements.
+- Prefer accessibility identifiers to labels, and both to coordinates.
+
+| | `asc` |
+|---|---|
+| look | `front()`, `ui()` (elements: `find`, `matches`, `has`, `one`, `texts`, `contains_text`), `screenshot(path)` |
+| act | `click(target)`, `type(target, text, append=, submit=)`, `press(key, ...)`, `scroll(direction, target=)`, `hide_keyboard()` |
+| wait | `wait_for(fn, timeout=, interval=, what=)`, `wait(text=, id=, gone=, timeout=)`, `wait_for_element(target, timeout=)`, `sleep(s)` |
+| app | `info()`, `launch(arguments=)`, `stop()`, `restart()` |
+| inside | `prefs(keys)` (UserDefaults), `list_files(dir)`, `logs(...)`, `log_mark()` |
+| pictures | `add_picture(file, ahead=)`, `pick_picture(date, timeout=)`, `remove_pictures()` |
+| files | `add_file(file)`, `pick_file(name, timeout=)`, `remove_files()` |
+| other | `bundle_id`, `yes`, `is_simulator`, `permission_prompts` |
+
+A plugin acts only on its own app. To answer a system alert, say so in that call:
+
+```python
+asc.click({"text": "Allow"}, allow=asc.permission_prompts)
+```
+
+`prefs` and `list_files` need an app built by its developer, as one run from Xcode is. On a simulator, `prefs` asks the
+simulator for the values it holds now; on an iPhone, it reads the preferences file, which the system writes a moment
+after the app changes a value.
+
+### Another build of the app
+
+```bash
+ios-session-ctl --app org.me.app.dev plugin.example status    # this once
+ios-session-ctl plugin-bundle example org.me.app.dev          # remember it
+ios-session-ctl plugin-bundle example --reset
+```
+
+### Guards
+
+A guard names a control by `id` or `text`. Pressing it is refused unless `--yes` is given, also through the plain
+`click` and `tap` commands, on the plugin's app and its variants. If a plugin on the path cannot be loaded, taps are
+refused, because its guards might have forbidden them. Guards are a protection against accidents, not a barrier.
+
+## The runner
+
+A UI test that does not end: it waits for requests and acts through XCUITest. It is not part of any app.
+
+```
+CLI --TCP--> runner, on the simulator (127.0.0.1) or the iPhone (its address in Xcode's USB tunnel) --> any app
+```
+
+**It is required.** Every command that looks at or touches the screen makes sure it answers, and starts it again if it
+has ended by itself.
+
+```bash
+ios-session-ctl runner install       # build it for this device, install it and its host app, start it
+ios-session-ctl runner status
+ios-session-ctl runner stop          # and leave it stopped, until `runner start`
+ios-session-ctl runner start [--idle <minutes>]
+ios-session-ctl runner upgrade [--force]
+```
+
+### How it works
+
+| | |
+|---|---|
+| Source | [`runner/`](runner): an Xcode project. `Runner/` is the UI test; `Host/` is its host app, *Session Ctl* |
+| Build | `xcodebuild build-for-testing`, into `~/.cache/ios-session-ctl/runner/<udid>/`. For a device, signed with its team, and `-allowProvisioningUpdates` lets Xcode make the profile |
+| Run | `xcodebuild test-without-building`, left running in the background. **The runner lives as long as that process.** Its output is `runner.log` there |
+| Settings | passed in the environment: the port, the address to listen on, this computer's public key, the idle limit |
+| Address | a simulator's `127.0.0.1`; on an iPhone, its address in the tunnel Xcode keeps over USB. It listens there only, not on Wi-Fi |
+| Idle | it exits after 10 minutes without a request, or `--idle` minutes |
+
+| Request | What the runner does |
+|---|---|
+| `ping` | its version, process id, running time |
+| `front` | which of a list of apps is in front |
+| `dump` | an app's elements as a tree; any system alert; the keyboard's frame |
+| `query` | elements found by XCUITest's own search, which reaches into the system pickers |
+| `tap` | taps a point, if what was to be tapped is still there |
+| `type` | taps a field, clears it (Select All, Delete), types; or types into what has the focus |
+| `press`, `swipe` | keys and gestures |
+| `launch`, `activate`, `terminate`, `state` | an app |
+| `host` | starts the host app for a job (add or remove pictures, remove files), answering the system's prompts |
+| `stop` | ends the test |
+
+**Only one UI test runs on a device at a time.** Running UI tests from Xcode on it ends the runner; the next command
+starts it again. Stop it first (`runner stop`) to keep it from taking the device back meanwhile.
+
+### Temporary files
+
+The pictures and files this tool adds are temporary, so that they do not pile up. They are removed:
+
+| When | |
+|---|---|
+| The runner starts | if any were added since the last removal, as after the runner was killed |
+| The runner exits after being idle | if any were added |
+
+The host app removes everything in its Documents folder, and the pictures it added. Do not keep anything of your own
+there.
+
+### Security
+
+Both ends sign with Ed25519, as in android-session-ctl, and no key is shared.
+
+| Key pair | Made | Private half | Public half |
+|---|---|---|---|
+| this computer's | on first use | `~/.config/ios-session-ctl/runner-key.pem`, readable by you alone | given to the runner when it starts |
+| the runner's | at each start | only in the runner's memory | printed in `xcodebuild`'s output, which this computer reads |
+
+1. The computer sends a new random number.
+2. The runner answers with its own new random number, and signs both.
+3. The computer checks that signature. Only if it is the runner's does it send the request, signed with both numbers.
+4. The runner checks that signature. Only if it is right does it act.
+
+This proves who is at each end, but **encrypts nothing**. On a simulator, the runner's port is on this computer's
+`127.0.0.1`, which any program here can reach: the signatures are what keep them out.
+
+## Limits
+
+- A locked device has to be unlocked by hand, and the runner cannot start on one.
+- `logs` works for simulators only: macOS lets only root read an iPhone's log.
+- `hide-keyboard` needs a button for it; iOS has no general way to close the keyboard.
+- The photo and Files pickers are made for English.
+- Screens that the system protects, and secure text, show as they would in a screenshot.
+- It is not a test framework. For repeatable tests, write XCUITest tests.
+
+## Settings
+
+| Variable | Meaning |
+|---|---|
+| `IOS_SESSION_CTL_DEVICE` | which device |
+| `IOS_SESSION_CTL_TEAM` | the development team, when neither the device nor `config` names one |
+| `IOS_SESSION_CTL_PLUGINS` | plugin folders, separated like `PATH` |
+| `IOS_SESSION_CTL_SESSION` | the session ID in a [recording](#recording)'s file names |
+| `IOS_SESSION_CTL_CONFIG_DIR` | default `~/.config/ios-session-ctl`: devices, config, plugin path, this computer's key |
+| `IOS_SESSION_CTL_CACHE_DIR` | default `~/.cache/ios-session-ctl`: runner builds and state, refs |
+| `IOS_SESSION_CTL_DEBUG` | print stack traces |
+
+## Development
+
+```bash
+.venv/bin/python -m unittest discover -s tests -t .      # no simulator or device needed
+sample-app/tools/build.sh <nickname>                      # build the sample app and install it there
+ios-session-ctl --plugin-dir sample-app/automation plugin.sample greet Ada
+ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-image photo.png
+ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file report.pdf
+```
+
+| Path | Contents |
+|---|---|
+| `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), plugins, recording |
+| `runner/` | the runner and its host app. Raise `runnerVersion` in `Runner.swift` when you change it |
+| `sample-app/` | a small SwiftUI app, which can also attach a picture and a file, and its plugin |
+| `tests/` | tests with stand-ins for the runner and Xcode's tools |

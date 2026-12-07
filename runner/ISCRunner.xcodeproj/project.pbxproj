@@ -1,0 +1,279 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		1C0000000000000000000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1C0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1C0000000000000000000100;
+			remoteInfo = ISCHost;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1C0000000000000000000201 /* ISCHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISCHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1C0000000000000000000202 /* ISCRunner.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ISCRunner.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1C0000000000000000000301 /* Host */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Host; sourceTree = "<group>"; };
+		1C0000000000000000000302 /* Runner */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Runner; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1C0000000000000000000401 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1C0000000000000000000402 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1C0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				1C0000000000000000000301 /* Host */,
+				1C0000000000000000000302 /* Runner */,
+				1C0000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1C0000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1C0000000000000000000201 /* ISCHost.app */,
+				1C0000000000000000000202 /* ISCRunner.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1C0000000000000000000100 /* ISCHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1C0000000000000000000701 /* Build configuration list for PBXNativeTarget "ISCHost" */;
+			buildPhases = (
+				1C0000000000000000000501 /* Sources */,
+				1C0000000000000000000401 /* Frameworks */,
+				1C0000000000000000000601 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1C0000000000000000000301 /* Host */,
+			);
+			name = ISCHost;
+			productName = ISCHost;
+			productReference = 1C0000000000000000000201 /* ISCHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		1C0000000000000000000101 /* ISCRunner */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1C0000000000000000000702 /* Build configuration list for PBXNativeTarget "ISCRunner" */;
+			buildPhases = (
+				1C0000000000000000000502 /* Sources */,
+				1C0000000000000000000402 /* Frameworks */,
+				1C0000000000000000000602 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1C0000000000000000000011 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1C0000000000000000000302 /* Runner */,
+			);
+			name = ISCRunner;
+			productName = ISCRunner;
+			productReference = 1C0000000000000000000202 /* ISCRunner.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1C0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					1C0000000000000000000100 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					1C0000000000000000000101 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 1C0000000000000000000100;
+					};
+				};
+			};
+			buildConfigurationList = 1C0000000000000000000700 /* Build configuration list for PBXProject "ISCRunner" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1C0000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1C0000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1C0000000000000000000100 /* ISCHost */,
+				1C0000000000000000000101 /* ISCRunner */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1C0000000000000000000601 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1C0000000000000000000602 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1C0000000000000000000501 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1C0000000000000000000502 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1C0000000000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1C0000000000000000000100 /* ISCHost */;
+			targetProxy = 1C0000000000000000000010 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1C0000000000000000000800 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ISC_BUNDLE_PREFIX = "ios-session-ctl.local";
+				MARKETING_VERSION = 1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1C0000000000000000000801 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Host-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Session Ctl";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ios-session-ctl puts test pictures in the photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "ios-session-ctl adds test pictures to the photo library and removes them again.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ISC_BUNDLE_PREFIX).host";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		1C0000000000000000000802 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ISC_BUNDLE_PREFIX).runner";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = ISCHost;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1C0000000000000000000700 /* Build configuration list for PBXProject "ISCRunner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C0000000000000000000800 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1C0000000000000000000701 /* Build configuration list for PBXNativeTarget "ISCHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C0000000000000000000801 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1C0000000000000000000702 /* Build configuration list for PBXNativeTarget "ISCRunner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C0000000000000000000802 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1C0000000000000000000001 /* Project object */;
+}

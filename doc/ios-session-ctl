@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Global wrapper for ios-session-ctl: run it from any directory.
+#
+# First, in the repository:  python3 -m venv .venv && .venv/bin/pip install -e .
+# Install:  cp doc/ios-session-ctl ~/bin/ && chmod +x ~/bin/ios-session-ctl
+# Then set ROOT below if your clone is somewhere else. ~/bin must be on your PATH.
+#
+# It keeps your current directory, so relative paths such as
+# `ios-session-ctl screenshot shot.png` land where you are.
+# The virtual environment does not need to be activated.
+set -euo pipefail
+
+ROOT="$HOME/work/ios-session-ctl"   # <-- path to the repo
+BIN="$ROOT/.venv/bin/ios-session-ctl"
+
+if [ ! -x "$BIN" ]; then
+    echo "ios-session-ctl: $BIN not found. In $ROOT run:" >&2
+    echo "  python3 -m venv .venv && .venv/bin/pip install -e ." >&2
+    exit 1
+fi
+
+exec "$BIN" "$@"

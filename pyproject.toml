@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ios-session-ctl"
+version = "0.1.0"
+description = "Drive an app on an iOS simulator or iPhone from the shell, with per-app plugins"
+requires-python = ">=3.10"
+license = "MIT"
+# Ed25519, for the resident runner. The standard library has none.
+dependencies = ["cryptography>=42"]
+
+[project.scripts]
+ios-session-ctl = "ios_session_ctl.cli:entry"
+
+[tool.setuptools]
+packages = ["ios_session_ctl"]

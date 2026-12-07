@@ -1,0 +1,17 @@
+.DS_Store
+/tmp/
+*.png
+*.mp4
+.env
+notes.txt
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+
+# Xcode
+xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+build/
