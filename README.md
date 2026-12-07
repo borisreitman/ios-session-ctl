@@ -16,7 +16,7 @@ you / test / agent --> CLI (Python) --TCP--> runner (XCUITest, stays running on 
 - **No server on the computer.** Each command is one process. Plugins are Python files and run on the computer.
 - **JSON output.** Errors are `{"error": ...}` with a non-zero exit status; 124 is a timeout.
 
-It is the iOS counterpart of [android-session-ctl](../android-session-ctl), with the same commands where iOS allows.
+It is the iOS counterpart of [android-session-ctl](https://github.com/borisreitman/android-session-ctl), with the same commands where iOS allows.
 
 ## License
 
