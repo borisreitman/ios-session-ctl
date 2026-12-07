@@ -257,7 +257,12 @@ final class Ops {
             }
             // Tapped in the middle: the ends of a field may hold buttons, such as a search field's microphone.
             screen(CGVector(dx: frame[0] + frame[2] / 2, dy: frame[1] + frame[3] / 2)).tap()
-            guard target.keyboards.firstMatch.waitForExistence(timeout: 3) else {
+            // The keyboard of a field in a system picker, such as the Files picker's search, may be in SpringBoard's
+            // tree and not the app's.
+            let deadline = Date().addingTimeInterval(3)
+            func shown() -> Bool { target.keyboards.firstMatch.exists || springboard.keyboards.firstMatch.exists }
+            while !shown() && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+            guard shown() else {
                 throw OpError("no keyboard came up for the field", "no-keyboard")
             }
             if r["clear"] as? Bool ?? true {
