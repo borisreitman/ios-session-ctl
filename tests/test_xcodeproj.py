@@ -1,13 +1,15 @@
-"""probe-package on a small project file, as Xcode writes one. Needs macOS's plutil."""
+"""probe-package on a small project file, as Xcode writes one. Needs macOS, with Swift to build tools/probe-package
+(the first run builds it, which takes a minute or two)."""
 
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from ios_session_ctl.common import CtlError
-from ios_session_ctl.xcodeproj import Project, probe_package
+from ios_session_ctl.xcodeproj import probe_package
 
 PROJECT = """// !$*UTF8*$!
 {
@@ -66,8 +68,24 @@ PROJECT = """// !$*UTF8*$!
 /* Begin PBXProject section */
 		AA0000000000000000000007 /* Project object */ = {
 			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					AA0000000000000000000005 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
 			buildConfigurationList = AA000000000000000000000C /* Build configuration list for PBXProject "App" */;
 			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
 			mainGroup = AA0000000000000000000004;
 			projectDirPath = "";
 			projectRoot = "";
@@ -156,7 +174,17 @@ RESOLVED = {
 }  # fmt: skip
 
 
-@unittest.skipUnless(shutil.which("plutil"), "needs macOS's plutil")
+def objects(project):
+    done = subprocess.run(["plutil", "-convert", "json", "-o", "-", str(project / "project.pbxproj")],
+                          capture_output=True, text=True, check=True)  # fmt: skip
+    return json.loads(done.stdout)["objects"]
+
+
+@unittest.skipUnless(shutil.which("plutil") and shutil.which("swift"), "needs macOS, with Swift")
+def phase_product(found, phase):
+    return found[phase["files"][0]]["productRef"]
+
+
 class ProbePackageTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -169,7 +197,7 @@ class ProbePackageTest(unittest.TestCase):
         self.directory.cleanup()
 
     def settings(self, config_id):
-        return Project(self.project).objects[config_id]["buildSettings"]
+        return objects(self.project)[config_id]["buildSettings"]
 
     def test_add_links_it_in_debug_alone(self):
         before = probe_package("status", self.project)
@@ -183,10 +211,13 @@ class ProbePackageTest(unittest.TestCase):
         self.assertEqual(self.settings("AA000000000000000000000A")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"], "DEBUG ISCPROBE")
         # A value already set is kept, with ISCProbe.o beside it.
         self.assertEqual(self.settings("AA000000000000000000000B")["EXCLUDED_SOURCE_FILE_NAMES"], "Notes.txt ISCProbe.o")
-        project = Project(self.project)
-        phase = project.objects["AA0000000000000000000003"]
+        found = objects(self.project)
+        phase = found["AA0000000000000000000003"]
         self.assertEqual(len(phase["files"]), 1)
-        self.assertEqual(project.objects[phase["files"][0]]["productRef"], project.products()[0])
+        product = found[found[phase["files"][0]]["productRef"]]
+        self.assertEqual(product["productName"], "ISCProbe")
+        self.assertEqual(found[product["package"]]["repositoryURL"], "https://github.com/borisreitman/ios-session-ctl")
+        self.assertEqual(found["AA0000000000000000000005"]["packageProductDependencies"], [phase_product(found, phase)])
 
     def test_add_twice_changes_nothing(self):
         probe_package("add", self.project)
@@ -203,6 +234,22 @@ class ProbePackageTest(unittest.TestCase):
         self.assertTrue(result["removed"] and result["unpinned"])
         self.assertEqual(self.pbxproj.read_text(), PROJECT)
         self.assertEqual([p["identity"] for p in json.loads(resolved.read_text())["pins"]], ["other"])
+        for text in (self.pbxproj.read_text(), resolved.read_text()):
+            for mention in ("ISCProbe", "ISCPROBE", "ios-session-ctl"):
+                self.assertNotIn(mention, text)
+
+    def test_remove_refuses_to_leave_a_mention(self):
+        probe_package("add", self.project)
+        # A mention of the probe that `remove` does not know to take out.
+        text = self.pbxproj.read_text().replace(
+            "\t\t\t\tPRODUCT_NAME = App;\n\t\t\t\tSWIFT_ACTIVE",
+            "\t\t\t\tOTHER_SWIFT_FLAGS = \"-DISCPROBE\";\n\t\t\t\tPRODUCT_NAME = App;\n\t\t\t\tSWIFT_ACTIVE",
+        )
+        self.assertIn("-DISCPROBE", text)
+        self.pbxproj.write_text(text)
+        with self.assertRaisesRegex(CtlError, r"would still mention the probe, at line \d+: OTHER_SWIFT_FLAGS"):
+            probe_package("remove", self.project)
+        self.assertEqual(self.pbxproj.read_text(), text)
 
     def test_target_and_configurations_are_checked(self):
         with self.assertRaisesRegex(CtlError, "no target named Nope"):

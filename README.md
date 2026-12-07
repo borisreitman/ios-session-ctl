@@ -326,7 +326,12 @@ named with `--debug`):
   build holds none of it. (Xcode links a package's product in every configuration.)
 
 `remove` takes all of that out of the project, and the package's pin from `Package.resolved`. `add` and `remove` change
-only those lines of `project.pbxproj`. In the app, put what uses the probe inside `#if ISCPROBE`, so that it is
+only those lines of `project.pbxproj`. They read and write it with Tuist's [XcodeProj](https://github.com/tuist/XcodeProj),
+in a Swift tool of its own, [`tools/probe-package`](tools/probe-package), which the first run builds (a minute or two).
+It uses a fork with one fix: every release so far drops a product's local package when it writes a project. And before
+it writes, it checks that nothing but the probe would change, and refuses otherwise; `remove` also searches the new
+text, and `Package.resolved`, for any line that still mentions `ISCProbe`, `ISCPROBE` or `ios-session-ctl`, and refuses
+to write if one does. In the app, put what uses the probe inside `#if ISCPROBE`, so that it is
 compiled only in Debug builds, and only while the probe is in the project:
 
 ```swift
@@ -504,7 +509,8 @@ ios-session-ctl --plugin-dir sample-app/automation plugin.sample attach-file rep
 
 | Path | Contents |
 |---|---|
-| `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), the probe in an app's Xcode project (`xcodeproj.py`), plugins, recording |
+| `ios_session_ctl/` | the command (`cli.py`), actions (`driver.py`), the runner's client (`runner.py`), `simctl` and `devicectl` (`xcrun.py`), screen parsing (`ui.py`), plugins, recording |
+| `tools/probe-package/` | the Swift tool behind `probe-package`, which edits an app's Xcode project with XcodeProj |
 | `runner/` | the runner and its host app. Raise `runnerVersion` in `Runner.swift` when you change it |
 | `Package.swift`, `Sources/ISCProbe/` | ISCProbe, the Swift package a debug build of an app may include. Raise `Probe.version` when you change it |
 | `sample-app/` | a small SwiftUI app, which can also attach a picture and a file, and its plugin |

@@ -20,3 +20,4 @@ build/
 .build/
 .swiftpm/
 Package.resolved
+!tools/probe-package/Package.resolved
