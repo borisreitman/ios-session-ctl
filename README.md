@@ -126,7 +126,7 @@ ios-session-ctl screenshot shot.png
 | `record start\|stop\|status`, `recording-annotation <text>` | a [video of the screen](#recording) and the commands run meanwhile |
 | `logs [--app B] [--subsystem S] [--category C] [--grep S\|/re/] [--since MARK] [--text]` | a simulator's log; on an iPhone, the one the app's [probe](#the-probe) keeps |
 | `logs mark` | the time, to pass to `--since` later |
-| `probe`, `probe state [<key>...]`, `probe call <name> [<key>=<value>...]` | the app's [probe](#the-probe) |
+| `probe`, `probe state [<key>...]`, `probe call <name> [<key>=<value>...]`, `probe pull <name> <dest>` | the app's [probe](#the-probe) |
 | `app <bundle id>` | installed version, state, process id |
 | `launch <bundle id> [-- <arguments>...]` | bring it to the front; with arguments, start it afresh with them |
 | `stop`, `restart <bundle id>` | |
@@ -272,7 +272,7 @@ class Plugin:
 | wait | `wait_for(fn, timeout=, interval=, what=)`, `wait(text=, id=, gone=, timeout=)`, `wait_for_element(target, timeout=)`, `sleep(s)` |
 | app | `info()`, `launch(arguments=)`, `stop()`, `restart()` |
 | inside | `prefs(keys)` (UserDefaults), `list_files(dir)`, `logs(...)`, `log_mark()` |
-| probe | `probe()`, `probe_state(*keys)`, `probe_call(name, timeout=, **arguments)`: see [the probe](#the-probe) |
+| probe | `probe()`, `probe_state(*keys)`, `probe_call(name, timeout=, **arguments)`, `probe_pull(name, destination)`: see [the probe](#the-probe) |
 | pictures | `add_picture(file, ahead=)`, `pick_picture(date, timeout=)`, `remove_pictures()` |
 | files | `add_file(file)`, `pick_file(name, timeout=)`, `remove_files()` |
 | other | `bundle_id`, `yes`, `is_simulator`, `permission_prompts` |
@@ -305,6 +305,8 @@ It gives:
   - values the app publishes, with `ISCProbe.set(key, value)`, which the plugin reads with `asc.probe_state()`;
   - handlers the app registers, with `ISCProbe.handle(name) { arguments in ... }`, which the plugin calls with
     `asc.probe_call(name, key=value, ...)`. They run on the main actor.
+  - files a handler writes in `ISCProbe.files`, which the plugin copies to this computer with
+    `asc.probe_pull(name, destination)`, which then removes them from the app.
 
 Add the package to the app: File → Add Package Dependencies, with this repository's URL
 (`https://github.com/borisreitman/ios-session-ctl`), or Add Local for a clone. Then:
@@ -339,6 +341,7 @@ class Plugin:
 ```bash
 ios-session-ctl --app com.me.app probe                         # the probe's version and the handlers registered
 ios-session-ctl --app com.me.app probe call sign-in-as user=kay
+ios-session-ctl --app com.me.app probe pull report.pdf ~/Downloads/
 ios-session-ctl --app com.me.app logs --subsystem com.me.app --text
 ```
 

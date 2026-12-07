@@ -154,3 +154,8 @@ class AppSession:
         """Ask the handler the app registered as `name` with ISCProbe.handle, with these arguments, and return what
         it answers. Its errors are raised. The app has to be running in front."""
         return self.driver.probe_call(self.bundle_id, name, arguments, timeout=timeout)
+
+    def probe_pull(self, name, destination):
+        """Copy a file a handler wrote in ISCProbe.files to `destination` on this computer, then remove it from the
+        app. The app has to be running in front."""
+        return self.driver.probe_pull(self.bundle_id, name, destination)

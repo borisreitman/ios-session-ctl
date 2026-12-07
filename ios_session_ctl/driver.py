@@ -9,6 +9,7 @@ import math
 import os
 import plistlib
 import re
+import shutil
 import tempfile
 import time
 from datetime import datetime
@@ -776,6 +777,29 @@ class Driver:
         if "error" in answer:
             raise CtlError(f"probe call {name}: {answer['error']}")
         return answer.get("result")
+
+    def probe_pull(self, bundle_id, name, destination):
+        """Copy the file `name`, which a handler of the app wrote in ISCProbe.files, to `destination` on this computer
+        (a file, or a folder to put it in), then have the app remove it. The app has to be running in front."""
+        bundle_id = bundle_id or self._probed_app()
+        if not re.fullmatch(r"[\w][\w.-]*", name or "", re.A):
+            raise CtlError(f"Bad file name: {name or '(none)'}")
+        target = Path(destination).expanduser()
+        if target.is_dir():
+            target = target / name
+        if not target.parent.is_dir():
+            raise CtlError(f"No such folder: {target.parent}")
+        with tempfile.TemporaryDirectory() as directory:
+            copy = Path(directory) / name
+            try:
+                self.target.get_file(bundle_id, f"{PROBE_DIR}/files/{name}", copy)
+            except CtlError:
+                copy.unlink(missing_ok=True)
+            if not copy.is_file():
+                raise CtlError(f"No file {name} in the probe's files of {bundle_id}")
+            shutil.copyfile(copy, target)
+        self.probe_call(bundle_id, "probe.remove-files", {"names": [name]})
+        return {"pulled": str(target.resolve()), "bytes": target.stat().st_size}
 
 
 PROBE_DIR = "Library/Caches/ios-session-ctl"

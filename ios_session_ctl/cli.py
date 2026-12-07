@@ -60,6 +60,8 @@ USAGE = """Drive an app on an iOS simulator or a connected iPhone, from the shel
   ios-session-ctl probe call <name> [<key>=<value>...] [--timeout s]
         ask a handler the app registered with ISCProbe.handle. A value is read as JSON if it can be (3, true,
         [1,2]), else taken as text. The app has to be running in front.
+  ios-session-ctl probe pull <name> <file or folder>
+        copy a file a handler wrote in ISCProbe.files to this computer, then remove it from the app
   ios-session-ctl app <bundle id>             installed version, state, process id
   ios-session-ctl launch <bundle id> [-- <arguments>...]   bring it to the front; with arguments, start it afresh
   ios-session-ctl stop | restart <bundle id>
@@ -487,7 +489,11 @@ def _run(argv, journal):
             name = _required(_first(positional), "probe call <name> [<key>=<value>...] [--timeout s]")
             return show(connected().probe_call(app, name, probe_arguments(positional[1:]),
                                                timeout=_number(options.get("timeout"), "timeout", 10)))  # fmt: skip
-        raise CtlError("usage: probe [state [<key>...] | call <name> [<key>=<value>...] [--timeout s]]")
+        if action == "pull":
+            if len(args) != 3:
+                raise CtlError("usage: probe pull <name> <file or folder>")
+            return show(connected().probe_pull(app, args[1], args[2]))
+        raise CtlError("usage: probe [state [<key>...] | call <name> [<key>=<value>...] [--timeout s] | pull <name> <dest>]")
     if command == "app":
         return show(driver().app_info(_required(_first(args), "app <bundle id>")))
     if command == "launch":
