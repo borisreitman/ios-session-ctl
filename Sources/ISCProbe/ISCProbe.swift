@@ -19,6 +19,9 @@
 //   requests/     calls from its plugin, asc.probe_call(name, ...), to the handlers the app registered with
 //   answers/      ISCProbe.handle(name). Each is answered in answers/<id>.json
 //   probe.json    that the probe runs: its version, process id, and the handlers registered
+//   files/        files a handler writes for its plugin to copy to the computer: asc.probe_pull(name, destination).
+//                 ISCProbe.files is this folder. It is emptied when the probe starts, and by the built-in handler
+//                 probe.remove-files, which asc.probe_pull calls after copying.
 //
 // Handlers run on the main actor, while the app is running in front. They are not guarded as taps are: register only
 // what a test may do.
@@ -58,6 +61,16 @@ public enum ISCProbe {
         #endif
     }
 
+    /// The folder where a handler puts a file for its plugin to copy to the computer, with
+    /// `asc.probe_pull(name, destination)`, which then removes it. In debug builds; nil in others.
+    public static var files: URL? {
+        #if DEBUG
+        return Probe.shared.files
+        #else
+        return nil
+        #endif
+    }
+
     /// The folder the probe writes in, in debug builds; nil in others.
     public static var folder: URL? {
         #if DEBUG
@@ -76,7 +89,7 @@ public struct ISCProbeError: Error, CustomStringConvertible {
 #if DEBUG
 final class Probe {
     static let shared = Probe()
-    static let version = "1"
+    static let version = "2"
     static let maxBytes = 2_000_000
     static let maxLine = 16_000
 
@@ -101,6 +114,7 @@ final class Probe {
     var older: URL { folder.appendingPathComponent("log.1.jsonl") }
     var requests: URL { folder.appendingPathComponent("requests", isDirectory: true) }
     var answers: URL { folder.appendingPathComponent("answers", isDirectory: true) }
+    var files: URL { folder.appendingPathComponent("files", isDirectory: true) }
 
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -112,14 +126,23 @@ final class Probe {
             if started { return false }
             started = true
             self.systemLog = systemLog
-            for directory in [folder, requests, answers] {
+            for directory in [folder, requests, answers, files] {
                 try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
-            // Requests and answers of an earlier run are no longer wanted.
-            for directory in [requests, answers] {
+            // Requests, answers and files of an earlier run are no longer wanted.
+            for directory in [requests, answers, files] {
                 for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] {
                     try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
                 }
+            }
+            // After asc.probe_pull has copied files: remove them, or with no names, all.
+            handlers["probe.remove-files"] = { [files] arguments in
+                let names = (arguments["names"] as? [String]) ?? ((try? FileManager.default.contentsOfDirectory(atPath: files.path)) ?? [])
+                var removed = 0
+                for name in names where !name.contains("/") && !name.hasPrefix(".") {
+                    if (try? FileManager.default.removeItem(at: files.appendingPathComponent(name))) != nil { removed += 1 }
+                }
+                return ["removed": removed]
             }
             writeState()
             writeInfo()
