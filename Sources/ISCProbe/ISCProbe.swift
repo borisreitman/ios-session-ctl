@@ -98,6 +98,9 @@ final class Probe {
     // Files, state and handlers are touched on `writing` only.
     private let writing = DispatchQueue(label: "ios-session-ctl.probe.write")
     private let reading = DispatchQueue(label: "ios-session-ctl.probe.read")
+    // Copying the log can take seconds once the process has logged much, so it has a queue of its own: requests,
+    // read on `reading`, are not kept waiting.
+    private let logReading = DispatchQueue(label: "ios-session-ctl.probe.log")
     private var started = false
     private var systemLog = false
     private var handle: FileHandle?
@@ -105,7 +108,8 @@ final class Probe {
     private var state: [String: Any] = [:]
     private var stateDue = false
     private var handlers: [String: @MainActor ([String: Any]) throws -> Any] = [:]
-    // The OSLogStore reader: the newest entry copied, and those copied that have its date, so none is copied twice.
+    // The OSLogStore reader, on `logReading`: the newest entry copied, and those copied that have its date, so none is
+    // copied twice.
     private var timers: [DispatchSourceTimer] = []
     private var last: Date?
     private var seen = Set<String>()
@@ -156,8 +160,8 @@ final class Probe {
         every(0.5) { [weak self] in self?.serve() }
     }
 
-    private func every(_ seconds: Double, _ work: @escaping () -> Void) {
-        let timer = DispatchSource.makeTimerSource(queue: reading)
+    private func every(_ seconds: Double, on queue: DispatchQueue? = nil, _ work: @escaping () -> Void) {
+        let timer = DispatchSource.makeTimerSource(queue: queue ?? reading)
         timer.schedule(deadline: .now(), repeating: seconds, leeway: .milliseconds(100))
         timer.setEventHandler(handler: work)
         timer.resume()
@@ -367,7 +371,7 @@ final class Probe {
             append(["source": "probe", "level": "error", "message": "cannot read the app's log: \(error)"])
             return
         }
-        every(1.0) { [weak self] in self?.copyLog(store) }
+        every(1.0, on: logReading) { [weak self] in self?.copyLog(store) }
     }
 
     /// The entries since the last copied: the first time, all of this process's.
